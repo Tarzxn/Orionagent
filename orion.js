@@ -1,0 +1,496 @@
+"use strict";
+
+const $ = id => document.getElementById(id);
+const save = (name, value) => localStorage.setItem("orion_" + name, JSON.stringify(value));
+function load(name, fallback) {
+  try {
+    return JSON.parse(localStorage.getItem("orion_" + name)) ?? fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+const token = load("token", null) || Array.from(
+  crypto.getRandomValues(new Uint8Array(16)), value => value.toString(16).padStart(2, "0")
+).join("");
+save("token", token);
+const chats = load("chats", []);
+let current = load("current", null);
+let key = load("key", "");
+let busy = false;
+let drawer = "";
+let workspaceOpen = load("workspace_open", true);
+let selectedFile = "";
+let fileRead = 0;
+let knownFiles = [];
+let focusReturn;
+let renderedChat;
+const mobile = matchMedia("(max-width: 960px)");
+const promptInput = $("prompt");
+$("profile").value = load("profile", "quill");
+$("mode").value = load("mode", "chat");
+$("projectTitle").textContent = load("name", "My workspace");
+
+function setStatus(id, message = "") {
+  $(id).textContent = message;
+  $(id).hidden = !message;
+}
+
+function syncComposer() {
+  const isMobile = mobile.matches;
+  $(isMobile ? "mobileModel" : "desktopModel").append($("profile"));
+  $(isMobile ? "mobileMode" : "desktopMode").append($("mode"));
+}
+
+function toggleComposerTools(open) {
+  $("mobileMode").hidden = !open;
+  $("composerTools").setAttribute("aria-expanded", open);
+  if (open) $("mode").focus();
+}
+
+$("composerTools").onclick = () => toggleComposerTools($("mobileMode").hidden);
+document.addEventListener("pointerdown", event => {
+  if (!event.target.closest(".mobile-tools")) toggleComposerTools(false);
+});
+
+function syncViewport() {
+  const viewport = window.visualViewport;
+  const keyboard = mobile.matches && viewport && viewport.scale === 1 &&
+    window.innerHeight - viewport.height > 100;
+  $("app").style.setProperty("--app-height", keyboard ? viewport.height + "px" : "100dvh");
+  $("app").classList.toggle("keyboard-open", Boolean(keyboard));
+}
+
+window.visualViewport?.addEventListener("resize", syncViewport);
+window.addEventListener("resize", syncViewport);
+syncViewport();
+syncComposer();
+
+function syncPanels() {
+  const app = $("app");
+  app.classList.toggle("workspace-closed", !workspaceOpen);
+  app.classList.toggle("history-open", drawer === "history");
+  app.classList.toggle("tools-open", drawer === "tools");
+  $("scrim").hidden = !mobile.matches || !drawer;
+  $("menuBtn").setAttribute("aria-expanded", drawer === "history");
+  $("rightBtn").setAttribute("aria-expanded", mobile.matches ? drawer === "tools" : workspaceOpen);
+  $("sidebar").inert = mobile.matches && drawer !== "history";
+  $("workspace").inert = mobile.matches ? drawer !== "tools" : !workspaceOpen;
+  document.querySelector("main").inert = mobile.matches && Boolean(drawer);
+}
+
+function setDrawer(next, trigger) {
+  const previous = drawer;
+  drawer = next;
+  if (trigger) focusReturn = trigger;
+  if (next) toggleComposerTools(false);
+  syncPanels();
+  if (next) $(next === "history" ? "closeHistory" : "closeWorkspace").focus();
+  else if (previous) focusReturn?.focus();
+}
+
+function toggleWorkspace() {
+  if (mobile.matches) {
+    setDrawer(drawer === "tools" ? "" : "tools", $("rightBtn"));
+    return;
+  }
+  workspaceOpen = !workspaceOpen;
+  save("workspace_open", workspaceOpen);
+  syncPanels();
+  if (!workspaceOpen) $("rightBtn").focus();
+}
+
+$("menuBtn").onclick = () => setDrawer("history", $("menuBtn"));
+$("closeHistory").onclick = () => setDrawer("");
+$("scrim").onclick = () => setDrawer("");
+$("rightBtn").onclick = toggleWorkspace;
+$("closeWorkspace").onclick = () => mobile.matches ? setDrawer("") : toggleWorkspace();
+mobile.addEventListener("change", () => {
+  drawer = "";
+  toggleComposerTools(false);
+  syncComposer();
+  syncViewport();
+  syncPanels();
+});
+document.addEventListener("keydown", event => {
+  if (event.key !== "Escape" || document.querySelector("dialog[open]")) return;
+  if (!$("mobileMode").hidden) {
+    toggleComposerTools(false);
+    $("composerTools").focus();
+  } else if (drawer) setDrawer("");
+});
+syncPanels();
+
+function make(tag, className, value) {
+  const element = document.createElement(tag);
+  if (className) element.className = className;
+  if (value !== undefined) element.textContent = value;
+  return element;
+}
+
+function activeChat() {
+  return chats.find(chat => chat.id === current);
+}
+
+function updatePrompt() {
+  promptInput.style.height = "auto";
+  promptInput.style.height = Math.min(promptInput.scrollHeight, 140) + "px";
+  $("sendBtn").disabled = busy || !promptInput.value.trim();
+}
+
+function renderChats() {
+  const rows = chats.map(chat => {
+    const button = make("button", "quiet");
+    const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    const use = document.createElementNS(icon.namespaceURI, "use");
+    use.setAttribute("href", "#i-chat");
+    icon.setAttribute("aria-hidden", "true");
+    icon.append(use);
+    button.append(icon, make("span", "", chat.title));
+    if (chat.id === current) button.setAttribute("aria-current", "true");
+    button.onclick = () => {
+      current = chat.id;
+      save("current", current);
+      setStatus("notice");
+      render();
+      if (drawer) setDrawer("");
+      else $("chats").querySelector("[aria-current]")?.focus();
+    };
+    return button;
+  });
+  $("chats").replaceChildren(...rows);
+}
+
+function renderMessage(message) {
+  const assistant = message.role === "assistant";
+  const article = make("article", "message " + (assistant ? "assistant" : "user"));
+  article.append(make("p", "message-label", assistant ? "Orion" : "You"));
+  const body = make("div", "message-body");
+  const sections = assistant ? String(message.content).split(/(```[^\n]*\n[\s\S]*?```)/g) : [message.content];
+  for (const section of sections) {
+    if (assistant && section.startsWith("```") && section.endsWith("```") && section.includes("\n")) {
+      const pre = make("pre");
+      pre.append(make("code", "", section.slice(section.indexOf("\n") + 1, -3).trimEnd()));
+      body.append(pre);
+    } else {
+      body.append(document.createTextNode(section));
+    }
+  }
+  article.append(body);
+  return article;
+}
+
+function render(forceBottom = false) {
+  renderChats();
+  const chat = activeChat();
+  const viewport = $("chat");
+  const oldScroll = viewport.scrollTop;
+  const nearBottom = viewport.scrollHeight - oldScroll - viewport.clientHeight < 96;
+  const changedChat = renderedChat !== chat;
+  renderedChat = chat;
+  const messages = chat?.messages || [];
+  $("welcome").hidden = Boolean(messages.length);
+  $("messages").replaceChildren(...messages.map(renderMessage));
+  viewport.scrollTop = forceBottom || changedChat || nearBottom ? viewport.scrollHeight : oldScroll;
+  $("events").replaceChildren(...(chat?.events || []).map(({tool, args, result}) =>
+    make("li", "", [tool.replaceAll("_", " "), args?.path, result?.error].filter(Boolean).join(" · "))
+  ));
+  $("agentStatus").textContent = chat?.status || "Ready for a task";
+}
+
+function startChat() {
+  const chat = {id: crypto.randomUUID(), title: "New conversation", messages: []};
+  current = chat.id;
+  chats.unshift(chat);
+  save("current", current);
+  save("chats", chats);
+  return chat;
+}
+
+$("newChat").onclick = () => {
+  if (!activeChat() || activeChat().messages.length) startChat();
+  setStatus("notice");
+  render();
+  if (drawer) setDrawer("");
+  else promptInput.focus();
+};
+
+document.querySelectorAll("[data-tab]").forEach(button => {
+  button.onclick = () => {
+    for (const tab of document.querySelectorAll("[data-tab]")) {
+      const selected = tab === button;
+      tab.setAttribute("aria-pressed", selected);
+      $(tab.dataset.tab + "Tab").hidden = !selected;
+    }
+    setStatus("panelNotice");
+    if (button.dataset.tab === "files") refreshFiles();
+  };
+});
+
+function settings() {
+  $("keyInput").value = key;
+  $("workspaceName").value = load("name", "My workspace");
+  $("settingsModal").showModal();
+}
+$("settingsBtn").onclick = settings;
+$("cancelSettings").onclick = () => $("settingsModal").close();
+$("settingsForm").onsubmit = event => {
+  event.preventDefault();
+  const name = $("workspaceName").value.trim() || "My workspace";
+  key = $("keyInput").value.trim();
+  save("key", key);
+  save("name", name);
+  $("projectTitle").textContent = name;
+  $("settingsModal").close();
+};
+
+$("profile").onchange = () => save("profile", $("profile").value);
+function syncMode() {
+  const agent = $("mode").value === "agent";
+  $("agentBadge").hidden = !agent;
+  $("composerTools").classList.toggle("agent-selected", agent);
+}
+$("mode").onchange = () => {
+  save("mode", $("mode").value);
+  syncMode();
+  if (mobile.matches) {
+    toggleComposerTools(false);
+    $("composerTools").focus();
+  }
+};
+syncMode();
+
+document.querySelectorAll("[data-prompt]").forEach(button => {
+  button.onclick = () => {
+    promptInput.value = button.dataset.prompt;
+    updatePrompt();
+    promptInput.focus();
+  };
+});
+promptInput.oninput = updatePrompt;
+promptInput.onkeydown = event => {
+  if (event.key === "Enter" && !event.shiftKey && !event.isComposing && !matchMedia("(pointer: coarse)").matches) {
+    event.preventDefault();
+    if (!$("sendBtn").disabled) $("composer").requestSubmit();
+  }
+};
+
+async function api(url, data) {
+  const response = await fetch(url, {
+    method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({...data, workspace: token})
+  });
+  const result = await response.json().catch(() => null);
+  if (!response.ok || !result || result.error) {
+    throw new Error(result?.error || "Request failed. Try again.");
+  }
+  return result;
+}
+const work = (action, args) => api("/api/workspace", {action, args});
+
+async function refreshFiles() {
+  try {
+    const {files} = await work("list_files");
+    knownFiles = files;
+    const buttons = files.map(path => {
+      const button = make("button", "quiet", path);
+      button.onclick = () => openFile(path);
+      if (path === selectedFile) button.setAttribute("aria-current", "true");
+      return button;
+    });
+    $("fileList").replaceChildren(...(buttons.length ? buttons : [make("p", "hint", "Your project has no files yet.")]));
+    if (selectedFile && !files.includes(selectedFile)) {
+      selectedFile = "";
+      $("fileForm").hidden = true;
+    }
+  } catch (error) {
+    setStatus("panelNotice", error.message);
+  }
+}
+
+async function openFile(path) {
+  const read = ++fileRead;
+  try {
+    const {content} = await work("read_file", {path});
+    if (read !== fileRead) return;
+    selectedFile = path;
+    $("fileName").textContent = path;
+    $("fileContent").value = content;
+    $("fileForm").hidden = false;
+    for (const button of $("fileList").children) {
+      button.removeAttribute("aria-current");
+      if (button.textContent === path) button.setAttribute("aria-current", "true");
+    }
+    setStatus("panelNotice");
+  } catch (error) {
+    if (read === fileRead) setStatus("panelNotice", error.message);
+  }
+}
+
+$("fileForm").onsubmit = async event => {
+  event.preventDefault();
+  const path = selectedFile;
+  const content = $("fileContent").value;
+  const button = event.submitter;
+  button.disabled = true;
+  try {
+    await work("write_file", {path, content});
+    setStatus("panelNotice", "Saved " + path);
+  } catch (error) {
+    setStatus("panelNotice", error.message);
+  } finally {
+    button.disabled = false;
+  }
+};
+
+$("addFile").onclick = () => {
+  $("newFileForm").reset();
+  setStatus("fileError");
+  $("newFileModal").showModal();
+};
+$("cancelFile").onclick = () => $("newFileModal").close();
+$("newFileForm").onsubmit = async event => {
+  event.preventDefault();
+  const path = $("newFilePath").value.trim();
+  const button = event.submitter;
+  button.disabled = true;
+  try {
+    if (!path) throw new Error("Enter a project path.");
+    if (knownFiles.includes(path)) throw new Error("That file already exists.");
+    await work("write_file", {path, content: "", create_only: true});
+    $("newFileModal").close();
+    await refreshFiles();
+    await openFile(path);
+  } catch (error) {
+    setStatus("fileError", error.message);
+  } finally {
+    button.disabled = false;
+  }
+};
+
+$("terminalForm").onsubmit = async event => {
+  event.preventDefault();
+  const input = $("command");
+  const command = input.value.trim();
+  if (!command) return;
+  const button = event.submitter;
+  button.disabled = true;
+  const output = $("terminalOutput");
+  let result;
+  try {
+    const response = await work("run_command", {command});
+    result = response.stdout + (response.exit_code ? "\nExited with code " + response.exit_code : "");
+    if (input.value === command) input.value = "";
+  } catch (error) {
+    result = error.message;
+  } finally {
+    output.textContent = (output.textContent + "\n\n$ " + command + "\n" + result).slice(-30000);
+    output.scrollTop = output.scrollHeight;
+    button.disabled = false;
+  }
+};
+
+$("composer").onsubmit = async event => {
+  event.preventDefault();
+  const content = promptInput.value.trim();
+  if (!content || busy) return;
+  if (!key) {
+    settings();
+    return;
+  }
+  const chat = activeChat() || startChat();
+  const first = !chat.messages.length;
+  if (first) chat.title = content.replace(/\s+/g, " ").slice(0, 60);
+  chat.messages.push({role: "user", content});
+  chat.events = [];
+  chat.status = "Working…";
+  promptInput.value = "";
+  busy = true;
+  toggleComposerTools(false);
+  if (mobile.matches) promptInput.blur();
+  updatePrompt();
+  setStatus("notice", "Orion is working…");
+  save("chats", chats);
+  render(true);
+  try {
+    const result = await api("/api/chat", {
+      api_key: key, profile: $("profile").value, mode: $("mode").value, messages: chat.messages
+    });
+    chat.messages.push({role: "assistant", content: result.answer || "Task finished."});
+    chat.events = result.events || [];
+    chat.status = "Response complete";
+    setStatus("notice");
+    await refreshFiles();
+  } catch (error) {
+    chat.messages.pop();
+    chat.status = "Request failed";
+    if (activeChat() === chat && !promptInput.value) promptInput.value = content;
+    setStatus("notice", error.message);
+  } finally {
+    busy = false;
+    updatePrompt();
+    save("chats", chats);
+    render();
+  }
+};
+
+const Speech = window.SpeechRecognition || window.webkitSpeechRecognition;
+let recognition;
+$("micBtn").onclick = () => {
+  if (!Speech) {
+    setStatus("notice", "Voice input is unavailable in this browser. You can use your keyboard’s dictation instead.");
+    return;
+  }
+  if (recognition) {
+    recognition.stop();
+    return;
+  }
+  recognition = new Speech();
+  recognition.lang = navigator.language || "en-GB";
+  recognition.onresult = event => {
+    const text = event.results[0][0].transcript;
+    promptInput.value += (promptInput.value ? " " : "") + text;
+    updatePrompt();
+  };
+  recognition.onerror = event => setStatus("notice", "Voice input: " + event.error.replaceAll("-", " ") + ".");
+  recognition.onend = () => {
+    recognition = undefined;
+    $("micBtn").setAttribute("aria-pressed", "false");
+    if ($("notice").textContent === "Listening…") setStatus("notice");
+  };
+  try {
+    recognition.start();
+    $("micBtn").setAttribute("aria-pressed", "true");
+    setStatus("notice", "Listening…");
+  } catch {
+    recognition = undefined;
+    setStatus("notice", "Voice input could not start.");
+  }
+};
+
+$("exportBtn").onclick = async () => {
+  $("exportBtn").disabled = true;
+  try {
+    const response = await fetch("/api/export", {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({workspace: token})
+    });
+    if (!response.ok) throw new Error("Could not export the project.");
+    const url = URL.createObjectURL(await response.blob());
+    const link = make("a");
+    link.href = url;
+    link.download = "orion-project.zip";
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+  } catch (error) {
+    if (drawer) setDrawer("");
+    setStatus("notice", error.message);
+  } finally {
+    $("exportBtn").disabled = false;
+  }
+};
+
+render();
+updatePrompt();

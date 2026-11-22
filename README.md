@@ -1,10 +1,10 @@
 # Orion
 
-Responsive, Claude-inspired AI chat and coding workspace using Groq. Quill (fast conversational) and Cedar (methodical coding) are profiles backed by `GROQ_MODEL` (default `openai/gpt-oss-120b`).
+Mobile-first AI chat and coding workspace using Groq. On mobile, switch profiles in the header, open history or the workspace from either side of the header, and choose Agent from the composer’s plus menu. Desktop shows conversations, chat, and a collapsible workspace. Quill (fast conversational) and Cedar (methodical coding) are profiles backed by `GROQ_MODEL` (default `openai/gpt-oss-120b`).
 
 ## Project structure
 
-All application files live at the repository root: `index.html`, `app.py`, `requirements.txt`, `render.yaml`, `README.md`. Flask serves the root `index.html` on `/`. There is no `static` folder or extra enclosing directory in the ZIP.
+Keep all files directly at the repository root. Flask serves `index.html` at `/` and explicitly exposes `orion.css`, `orion.js`, and `orion.svg`.
 
 ## Run locally
 
@@ -17,9 +17,9 @@ Visit http://localhost:5000 and enter your Groq key under **Settings**. The key 
 
 ## Deploy on Render
 
-1. Upload the **files at the top level of this project** to the root of your **private** GitHub repository (not inside an extra `orion/` folder).
-2. On Render choose **New > Blueprint**, connect the repository and apply `render.yaml`. This defines a free web service named `orionagent` (subject to hostname availability).
-3. Visit the deployed URL, open Settings and paste your Groq API key.
+1. Commit the files directly to the existing repository's `main` branch.
+2. The existing `orionagent` Render service watches `main` and deploys after a push.
+3. Check the deploy in Render, then open Orion and configure your Groq key in Settings.
 
 No Groq key is needed in Render environment variables. To change the underlying model, set `GROQ_MODEL` in Render's environment. Model must support tool calling for Agent mode.
 

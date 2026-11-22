@@ -1,6 +1,8 @@
-import os, json, re, ast, secrets, threading
+import os, json, re, ast, threading
+from io import BytesIO
+from zipfile import ZIP_DEFLATED, ZipFile
 from pathlib import PurePosixPath
-from flask import Flask, request, jsonify, send_from_directory
+from flask import Flask, request, jsonify, send_file, send_from_directory
 import requests
 
 app=Flask(__name__, static_folder=None)
@@ -22,9 +24,13 @@ def get_space(token):
 def path_ok(path):
     if not isinstance(path,str) or len(path)>160 or '\\' in path or path.startswith('/') or not path.strip():return False
     p=PurePosixPath(path)
-    return not any(part in ('.','..') or part.startswith('.') for part in p.parts) and len(p.parts)<=8
+    return (path == p.as_posix() and bool(p.parts) and len(p.parts) <= 8
+            and not any(part.startswith('.') or ':' in part for part in p.parts)
+            and all(ord(character) >= 32 for character in path))
 
 def tool_execute(space,name,args):
+    if not isinstance(args, dict):
+        return {'error': 'Invalid tool arguments'}
     files=space['files']
     path=args.get('path','')
     if name=='list_files': return {'files':sorted(files)}
@@ -39,7 +45,9 @@ def tool_execute(space,name,args):
         if path not in files:return {'error':'File not found'}
         del files[path];return {'deleted':path}
     if name=='run_command':
-        cmd=args.get('command','').strip()
+        cmd=args.get('command','')
+        if not isinstance(cmd, str): return {'error': 'Invalid command'}
+        cmd=cmd.strip()
         if cmd in ('ls','dir','pwd'):
             return {'stdout':'/workspace' if cmd=='pwd' else '\n'.join(sorted(files)),'exit_code':0}
         if cmd.startswith('cat ') and path_ok(cmd[4:].strip()):
@@ -56,21 +64,52 @@ TOOLS=[{'type':'function','function':{'name':'list_files','description':'List vi
 
 @app.get('/')
 def index():return send_from_directory(app.root_path,'index.html')
+@app.get('/<any(orion.css,orion.js,orion.svg):asset>')
+def client_asset(asset):
+    return send_from_directory(app.root_path, asset)
+
 @app.get('/health')
 def health():return jsonify(status='ok')
 @app.post('/api/workspace')
 def workspace():
-    data=request.get_json(silent=True) or {}
+    data=json_body()
     try:space=get_space(data.get('workspace'))
     except ValueError as e:return jsonify(error=str(e)),400
     action=data.get('action','list_files'); args=data.get('args') or {}
     if action not in ('list_files','read_file','write_file','delete_file','run_command'):return jsonify(error='Unknown action'),400
-    return jsonify(tool_execute(space,action,args))
+    with LOCK:
+        if action == 'write_file' and isinstance(args, dict) and args.get('create_only') is True:
+            path = args.get('path')
+            if path_ok(path) and path in space['files']:
+                return jsonify(error='That file already exists.'), 409
+        return jsonify(tool_execute(space,action,args))
+
+@app.post('/api/export')
+def export_project():
+    data = json_body()
+    try:
+        space = get_space(data.get('workspace'))
+    except ValueError as error:
+        return jsonify(error=str(error)), 400
+    with LOCK:
+        files = list(space['files'].items())
+    archive = BytesIO()
+    with ZipFile(archive, 'w', ZIP_DEFLATED) as zipped:
+        for path, content in files:
+            zipped.writestr(path, content)
+    archive.seek(0)
+    return send_file(archive, mimetype='application/zip', as_attachment=True,
+                     download_name='orion-project.zip')
+
+def json_body():
+    data = request.get_json(silent=True)
+    return data if isinstance(data, dict) else {}
 
 @app.post('/api/chat')
 def chat():
-    data=request.get_json(silent=True) or {}
-    key=data.get('api_key','').strip()
+    data=json_body()
+    key=data.get('api_key')
+    key=key.strip() if isinstance(key,str) else ''
     if not re.fullmatch(r'gsk_[A-Za-z0-9_-]{15,}',key):return jsonify(error='Add your Groq API key in Settings.'),400
     try:space=get_space(data.get('workspace'))
     except ValueError as e:return jsonify(error=str(e)),400
@@ -101,12 +140,16 @@ def chat():
                 name=call['function']['name']
                 try:args=json.loads(call['function'].get('arguments','{}'))
                 except ValueError:args={}
-                result=tool_execute(space,name,args)
+                if not isinstance(args,dict): args={}
+                with LOCK:
+                    result=tool_execute(space,name,args)
                 events.append({'tool':name,'args':{k:(v[:100] if isinstance(v,str) else v) for k,v in args.items() if k!='content'},'result':result if name!='read_file' else {'read':args.get('path')}})
                 messages.append({'role':'tool','tool_call_id':call['id'],'content':json.dumps(result)[:60000]})
         else:answer='I reached the tool-step limit. Review the changes and ask me to continue.'
     except requests.RequestException:return jsonify(error='Unable to reach Groq. Try again.'),502
     except (KeyError,TypeError,ValueError):return jsonify(error='Unexpected provider response.'),502
-    return jsonify(answer=answer,events=events,files=space['files'])
+    with LOCK:
+        files = space['files'].copy()
+    return jsonify(answer=answer,events=events,files=files)
 
 if __name__=='__main__':app.run(port=int(os.environ.get('PORT','5000')))

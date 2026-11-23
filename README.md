@@ -50,3 +50,9 @@ Backups contain conversations, project files and preferences. Groq keys and GitH
 ## Plan, build and review
 
 Use **Workspace → Files → Import file** to bring in a local text file. Choose **Plan** to inspect files without editing. Choose **Agent** to make changes. **Cedar** uses higher reasoning effort on Groq GPT‑OSS and reviews staged edits against the original request. The **Agent** workspace tab shows what changed and the static checks. Failed static checks discard the staged changes, as do provider errors. Concurrent edits are detected before applying a patch. HTML tokenization does not verify browser behavior. Download the resulting file or export the project ZIP.
+
+## Ray theme and workspace controls
+
+Orion loads Ray's original stylesheet with a compatibility layer for Orion's markup. The theme switch is available on the welcome screen and in the conversation sidebar. Use **Files → Import files** to add a batch of text files, then filter the file list by path. A duplicate or invalid file cancels the whole import.
+
+**Workspace → Agent → Undo last agent edit** restores the files touched in the last applied agent run. It refuses to overwrite subsequent changes to those files. Undo is session workspace state and is cleared when a backup is restored or the workspace is lost.

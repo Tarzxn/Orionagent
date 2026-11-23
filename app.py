@@ -154,7 +154,7 @@ REVIEW_CRITERIA = (
 
 @app.get('/')
 def index():return send_from_directory(app.root_path,'index.html')
-@app.get('/<any(orion.css,orion.js,orion.svg):asset>')
+@app.get('/<any(orion.css,orion.js,orion.svg,ray.css):asset>')
 def client_asset(asset):
     return send_from_directory(app.root_path, asset)
 
@@ -344,6 +344,7 @@ def backup(action):
             snapshot = snapshot_project(data.get("snapshot") if isinstance(data.get("snapshot"), dict) else {})
             with LOCK:
                 space["files"] = snapshot["files"].copy()
+                space.pop("agent_undo", None)
             return jsonify(snapshot)
         if not STATE_DB or not session.get("github_uid"):
             return jsonify(error="Open Orion inside your Codespace and sign in with GitHub."), 403
@@ -363,6 +364,7 @@ def backup(action):
         snapshot = snapshot_project(json.loads(row[0]))
         with LOCK:
             space["files"] = snapshot["files"].copy()
+            space.pop("agent_undo", None)
         return jsonify(snapshot)
     except ValueError as error:
         return jsonify(error=str(error)), 400
@@ -378,8 +380,46 @@ def workspace():
     try:space=get_space(data.get('workspace'))
     except ValueError as e:return jsonify(error=str(e)),400
     action=data.get('action','list_files'); args=data.get('args') or {}
-    if action not in ('list_files','read_file','write_file','delete_file','run_command'):return jsonify(error='Unknown action'),400
+    if action not in ('list_files','read_file','write_file','delete_file','run_command','import_files','undo_agent'):return jsonify(error='Unknown action'),400
     with LOCK:
+        if action == "list_files":
+            return jsonify(files=sorted(space["files"]), can_undo=bool(space.get("agent_undo")))
+        if action == "import_files":
+            incoming = args.get("files") if isinstance(args, dict) else None
+            if not isinstance(incoming, dict) or not incoming:
+                return jsonify(error="Choose at least one text file."), 400
+            files = space["files"]
+            duplicate = next((path for path in incoming if path in files), None)
+            if duplicate is not None:
+                return jsonify(error="A file already exists: " + duplicate), 409
+            staged = {"files": files.copy()}
+            for path, content in incoming.items():
+                result = tool_execute(staged, "write_file", {"path": path, "content": content})
+                if result.get("error"):
+                    return jsonify(error=result["error"] + ": " + path), 400
+            space["files"] = staged["files"]
+            return jsonify(imported=sorted(incoming))
+        if action == "undo_agent":
+            checkpoint = space.get("agent_undo")
+            if not checkpoint:
+                return jsonify(error="There are no agent changes to undo."), 404
+            files = space["files"]
+            if any(files.get(path) != after for path, (_, after) in checkpoint.items()):
+                return jsonify(error="A changed file was edited after the agent run. Undo would overwrite that edit."), 409
+            if len(files) + sum((before is not None) - (after is not None)
+                                for before, after in checkpoint.values()) > MAX_FILES:
+                return jsonify(error="Undo would exceed the workspace file limit."), 409
+            for path, (before, _) in checkpoint.items():
+                if before is None:
+                    del files[path]
+                else:
+                    files[path] = before
+            del space["agent_undo"]
+            return jsonify(restored=sorted(checkpoint))
+        if action == "write_file" and isinstance(args, dict) and "expected_content" in args:
+            path = args.get("path")
+            if path_ok(path) and space["files"].get(path) != args["expected_content"]:
+                return jsonify(error="This file changed since you opened it. Copy your draft and reopen the file before saving."), 409
         if action == 'write_file' and isinstance(args, dict) and args.get('create_only') is True:
             path = args.get('path')
             if path_ok(path) and path in space['files']:
@@ -525,6 +565,10 @@ def chat():
         with LOCK:
             if space["files"] != original:
                 return jsonify(error="The workspace changed while Orion was working. Retry against the latest files."), 409
+            space["agent_undo"] = {
+                change["path"]: (original.get(change["path"]), staged["files"].get(change["path"]))
+                for change in changes
+            }
             space["files"] = staged["files"]
     return jsonify(answer=answer, events=events, changes=changes, checks=checks, applied=True)
 

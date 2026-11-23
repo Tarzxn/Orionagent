@@ -26,7 +26,7 @@
 <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></symbol>
 </svg>
 <section class="entry" id="entryScreen" aria-labelledby="entryTitle">
-  <div class="entry-brand"><img src="/orion.svg" alt=""> Orion</div>
+  <div class="entry-brand"><img src="/orion.svg" alt=""> Orion</div><button class="secondary entry-theme" id="entryTheme" type="button">Light theme</button>
   <div class="entry-content">
     <img class="entry-mark" src="/orion.svg" alt="">
     <h1 id="entryTitle">A place to build.</h1>
@@ -48,6 +48,7 @@
   <nav id="chats" aria-label="Chat history"></nav>
   <footer class="side-footer">
     <button class="quiet" id="exportBtn"><svg><use href="#i-download"/></svg> Export project</button>
+    <button class="quiet" id="themeBtn" type="button">Light theme</button>
     <button class="quiet" id="settingsBtn"><svg><use href="#i-settings"/></svg> Settings</button>
   </footer>
 </aside>
@@ -96,12 +97,14 @@
   </div>
   <section id="agentTab">
     <article class="card"><div class="tile"><svg><use href="#i-spark"/></svg></div><h3>Agent activity</h3><p id="agentStatus" role="status">Ready for a task</p><ol id="events"></ol></article>
+    <button class="secondary" type="button" id="undoAgent" hidden>Undo last agent edit</button>
     <div id="agentChanges"></div>
     <p class="hint">Choose Agent in the composer to let Orion work with your project files.</p>
   </section>
   <section id="filesTab" hidden>
     <div class="section-head"><h3>Project files</h3><button class="secondary" id="addFile">New file</button></div>
-    <button class="secondary" id="importProjectFile">Import file</button><input type="file" id="projectFileInput" hidden>
+    <button class="secondary" id="importProjectFile">Import files</button><input type="file" id="projectFileInput" multiple hidden>
+    <input type="search" id="fileSearch" aria-label="Filter project files" placeholder="Filter project files">
     <div id="fileList"></div>
     <form id="fileForm" hidden><label for="fileContent" id="fileName"></label><textarea id="fileContent" spellcheck="false"></textarea><button class="primary">Save file</button> <button type="button" class="secondary" id="downloadProjectFile">Download</button></form>
   </section>

@@ -1,3 +1,4 @@
+@import url("/ray.css") layer(ray);
 :root {
   color-scheme: light;
   --paper: #faf6ef; --side: #f3ede3; --card: #fffaf3;
@@ -287,3 +288,53 @@ main { background: var(--paper); }
 }
 .entry-signin:hover { background: #423b31; }
 .entry-content .entry-status { min-height: 1.5em; margin: 12px auto 0; font-size: .88rem; }
+
+/* Orion uses Ray's original palette and component sheet through a cascade layer. */
+:root {
+  color-scheme: dark;
+  --paper: var(--bg);
+  --side: var(--sidebar);
+  --card: var(--raised);
+  --line: var(--border);
+  --wash: var(--hover);
+  --accent-dark: var(--accent);
+  --ink: revert-layer;
+  --muted: revert-layer;
+  --accent: revert-layer;
+  font-family: var(--sans);
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+  --ink: #30312b;
+  --muted: #636458;
+  --accent: #9c4a2c;
+}
+body { font: inherit; color: var(--ink); background: var(--paper); }
+.app { grid-template-columns: var(--sidebar-width) minmax(0, 1fr) var(--inspector-width); }
+.app.workspace-closed { grid-template-columns: var(--sidebar-width) minmax(0, 1fr); }
+.top { background: var(--panel); border-bottom: 1px solid var(--line); }
+.sidebar { background: var(--sidebar); }
+.workspace { background: var(--panel); }
+.brand { font: 700 21px var(--sans); letter-spacing: -.03em; }
+.welcome h1, .entry h1 { font-family: var(--sans); font-weight: 650; letter-spacing: -.065em; }
+.welcome .orbit, .entry-mark { width: 45px; }
+.composer, .composer-controls select { background: var(--input); }
+.message.user, .suggestions button { background: var(--raised); }
+.entry { background: radial-gradient(ellipse at 50% 42%, var(--raised), var(--bg) 70%); }
+.entry-theme { position: absolute; top: max(15px, env(safe-area-inset-top)); right: clamp(16px, 5vw, 56px); }
+.entry-signin, .send, .primary { background: var(--accent); color: #221a15; }
+.entry-signin:hover, .send:hover:not(:disabled), .primary:hover:not(:disabled) { background: var(--orange); color: #221a15; }
+:root[data-theme="light"] :is(.entry-signin, .send, .primary) { color: #fffdf8; }
+:root[data-theme="light"] :is(.entry-signin, .send, .primary):hover { background: #863b20; }
+#fileSearch { margin-top: 10px; }
+#agentChanges { display: grid; gap: 8px; margin-top: 10px; }
+#agentChanges summary { cursor: pointer; overflow-wrap: anywhere; }
+#agentChanges pre { max-height: 18rem; overflow: auto; white-space: pre; }
+#undoAgent { margin-top: 10px; }
+@media (max-width: 960px) {
+  .app, .app.workspace-closed { grid-template-columns: minmax(0, 1fr); }
+}
+.work-indicator { width: 100%; margin-block: 0; padding-block: 0; }
+@media (prefers-reduced-motion: reduce) {
+  .working-orb { animation: none; }
+}

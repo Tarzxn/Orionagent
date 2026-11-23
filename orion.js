@@ -1,6 +1,21 @@
 "use strict";
 
 const $ = id => document.getElementById(id);
+function applyTheme(theme) {
+  document.documentElement.dataset.theme = theme;
+  document.querySelector('meta[name="theme-color"]').content = theme === "light" ? "#faf9f6" : "#1d1c1a";
+  const label = theme === "light" ? "Dark theme" : "Light theme";
+  for (const id of ["entryTheme", "themeBtn"]) $(id).textContent = label;
+}
+applyTheme(localStorage.getItem("orion_theme") === "light" ? "light" : "dark");
+for (const id of ["entryTheme", "themeBtn"]) {
+  $(id).onclick = () => {
+    const theme = document.documentElement.dataset.theme === "light" ? "dark" : "light";
+    localStorage.setItem("orion_theme", theme);
+    applyTheme(theme);
+  };
+}
+
 async function openOrion() {
   const url = new URL(location.href);
   const outcome = url.searchParams.get("github");
@@ -49,6 +64,7 @@ const failures = new Map();
 let drawer = "";
 let workspaceOpen = load("workspace_open", false);
 let selectedFile = "";
+let savedFileContent = "";
 let fileRead = 0;
 let knownFiles = [];
 let focusReturn;
@@ -298,6 +314,11 @@ function render(forceBottom = false) {
   $("welcome").hidden = Boolean(messages.length);
   $("retryBtn").hidden = busy || !failures.has(current);
   $("messages").replaceChildren(...messages.map(renderMessage));
+  if (busy && chat?.status === "Working…") {
+    const indicator = make("div", "work-indicator");
+    indicator.append(make("span", "working-orb"), make("span", "", "Orion is working…"));
+    $("messages").append(indicator);
+  }
   viewport.scrollTop = forceBottom || changedChat || nearBottom ? viewport.scrollHeight : oldScroll;
   $("events").replaceChildren(...(chat?.events || []).map(({tool, args, result}) =>
     make("li", "", [tool.replaceAll("_", " "), args?.path, result?.error].filter(Boolean).join(" · "))
@@ -345,7 +366,7 @@ document.querySelectorAll("[data-tab]").forEach(button => {
       $(tab.dataset.tab + "Tab").hidden = !selected;
     }
     setStatus("panelNotice");
-    if (button.dataset.tab === "files") refreshFiles();
+    if (button.dataset.tab === "files" || button.dataset.tab === "agent") refreshFiles();
   };
 });
 
@@ -439,25 +460,53 @@ async function api(url, data) {
 }
 const work = (action, args) => api("/api/workspace", {action, args});
 
+function renderFiles() {
+  const filter = $("fileSearch").value.trim().toLowerCase();
+  const buttons = knownFiles.filter(path => path.toLowerCase().includes(filter)).map(path => {
+    const button = make("button", "quiet", path);
+    button.onclick = () => openFile(path);
+    if (path === selectedFile) button.setAttribute("aria-current", "true");
+    return button;
+  });
+  const empty = filter ? "No matching files." : "Your project has no files yet.";
+  $("fileList").replaceChildren(...(buttons.length ? buttons : [make("p", "hint", empty)]));
+}
+
+$("fileSearch").oninput = renderFiles;
+
 async function refreshFiles() {
   try {
-    const {files} = await work("list_files");
+    const {files, can_undo} = await work("list_files");
     knownFiles = files;
-    const buttons = files.map(path => {
-      const button = make("button", "quiet", path);
-      button.onclick = () => openFile(path);
-      if (path === selectedFile) button.setAttribute("aria-current", "true");
-      return button;
-    });
-    $("fileList").replaceChildren(...(buttons.length ? buttons : [make("p", "hint", "Your project has no files yet.")]));
+    $("undoAgent").hidden = !can_undo;
     if (selectedFile && !files.includes(selectedFile)) {
       selectedFile = "";
       $("fileForm").hidden = true;
     }
+    renderFiles();
   } catch (error) {
     setStatus("panelNotice", error.message);
   }
 }
+
+$("undoAgent").onclick = async () => {
+  if (busy) {
+    setStatus("panelNotice", "Wait for the current agent run to finish.");
+    return;
+  }
+  const button = $("undoAgent");
+  button.disabled = true;
+  try {
+    const {restored} = await work("undo_agent");
+    await refreshFiles();
+    if (restored.includes(selectedFile) && $("fileContent").value === savedFileContent) await openFile(selectedFile);
+    setStatus("panelNotice", "Undid agent edits to " + restored.length + (restored.length === 1 ? " file." : " files."));
+  } catch (error) {
+    setStatus("panelNotice", error.message);
+  } finally {
+    button.disabled = false;
+  }
+};
 
 async function openFile(path) {
   const read = ++fileRead;
@@ -465,6 +514,7 @@ async function openFile(path) {
     const {content} = await work("read_file", {path});
     if (read !== fileRead) return;
     selectedFile = path;
+    savedFileContent = content;
     $("fileName").textContent = path;
     $("fileContent").value = content;
     $("fileForm").hidden = false;
@@ -480,19 +530,31 @@ async function openFile(path) {
 
 $("importProjectFile").onclick = () => $("projectFileInput").click();
 $("projectFileInput").onchange = async () => {
-  const file = $("projectFileInput").files[0];
+  const files = [...$("projectFileInput").files];
   $("projectFileInput").value = "";
-  if (!file) return;
+  if (!files.length) return;
+  const button = $("importProjectFile");
+  button.disabled = true;
   try {
-    if (file.size > 200000) throw new Error("Choose a text file under 200 KB.");
-    const content = await file.text();
-    if (content.includes("\0")) throw new Error("Choose a text file.");
-    await work("write_file", {path: file.name, content, create_only: true});
+    if (files.length > 80 || files.reduce((total, file) => total + file.size, 0) > 200000) {
+      throw new Error("Choose up to 80 text files totaling 200 KB per batch.");
+    }
+    const entries = await Promise.all(files.map(async file => {
+      const content = await file.text();
+      if (content.includes("\0")) throw new Error("Choose text files only.");
+      return [file.name, content];
+    }));
+    const incoming = Object.fromEntries(entries);
+    if (Object.keys(incoming).length !== entries.length) throw new Error("Two selected files have the same name.");
+    const {imported} = await work("import_files", {files: incoming});
+    $("fileSearch").value = "";
     await refreshFiles();
-    await openFile(file.name);
-    setStatus("panelNotice", "Imported " + file.name);
+    await openFile(imported[0]);
+    setStatus("panelNotice", imported.length === 1 ? "Imported " + imported[0] : "Imported " + imported.length + " files.");
   } catch (error) {
     setStatus("panelNotice", error.message);
+  } finally {
+    button.disabled = false;
   }
 };
 $("downloadProjectFile").onclick = () => {
@@ -512,7 +574,8 @@ $("fileForm").onsubmit = async event => {
   const button = event.submitter;
   button.disabled = true;
   try {
-    await work("write_file", {path, content});
+    await work("write_file", {path, content, expected_content: savedFileContent});
+    if (selectedFile === path) savedFileContent = content;
     setStatus("panelNotice", "Saved " + path);
   } catch (error) {
     setStatus("panelNotice", error.message);
@@ -709,7 +772,7 @@ async function sendMessage(content, retry) {
   toggleComposerTools(false);
   if (mobile.matches) promptInput.blur();
   updatePrompt();
-  setStatus("notice", "Orion is working…");
+  setStatus("notice");
   save("chats", chats);
   render(true);
   try {
@@ -722,7 +785,11 @@ async function sendMessage(content, retry) {
     chat.checks = result.checks || [];
     chat.status = result.applied === false ? "Changes blocked by a failed static check" : "Response complete";
     setStatus("notice", result.applied === false ? "Changes were discarded. Open Workspace → Agent to see the failed check." : "");
-    if (mode === "agent") await refreshFiles();
+    if (mode === "agent") {
+      await refreshFiles();
+      if (result.applied && selectedFile && $("fileContent").value === savedFileContent &&
+          chat.changes.some(change => change.path === selectedFile)) await openFile(selectedFile);
+    }
   } catch (error) {
     chat.messages.pop();
     chat.status = "Request failed";

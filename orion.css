@@ -210,3 +210,40 @@ main { background: var(--paper); }
 .codespaces a, .account a { color: var(--accent-dark); display: inline-flex; align-items: center; min-height: 44px; }
 .codespaces form button { margin-top: 8px; }
 .account { margin: 0 0 16px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+
+:root {
+  --paper: #f7f5f0;
+  --side: #edeae2;
+  --card: #fffefa;
+  --ink: #282923;
+  --muted: #645f55;
+  --line: #ddd8cc;
+  --accent: #a74424;
+  --accent-dark: #843819;
+  --wash: #f0e4d9;
+}
+.brand { gap: 8px; font-size: 27px; }
+.brand img { width: 27px; height: 27px; }
+.top { gap: 5px; }
+.project { color: var(--muted); font-weight: 550; }
+.quick-chat { margin-left: auto; }
+.workspace-toggle { margin-left: 0; }
+.welcome { padding-inline: 24px; }
+.welcome .orbit { width: 42px; margin-bottom: 17px; }
+.welcome h1 { max-width: 18ch; font-size: clamp(2.3rem, 5.2vw, 4.05rem); letter-spacing: -.047em; }
+.suggestions { gap: 6px; }
+.suggestions button { min-height: 44px; border-radius: 10px; }
+.composer-area, .messages { width: min(100%, 780px); }
+.composer { border-radius: 16px; }
+.composer-controls select { background: transparent; border-color: transparent; }
+.composer-controls select:hover { background: var(--paper); }
+.message-label { display: flex; align-items: center; gap: 7px; }
+.message-label img { width: 17px; height: 17px; }
+.message.user { background: #ede9e0; }
+@media (max-width: 960px) {
+  .top { grid-template-columns: 44px minmax(0, 1fr) 44px 44px; }
+  .mobile-model { justify-self: start; }
+  .mobile-model select { max-width: 100%; }
+  .welcome h1 { font-size: clamp(2.3rem, 8vw, 3.25rem); }
+  .welcome .orbit { width: 39px; }
+}

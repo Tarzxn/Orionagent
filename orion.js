@@ -226,7 +226,14 @@ function appendProse(body, text) {
 function renderMessage(message) {
   const assistant = message.role === "assistant";
   const article = make("article", "message " + (assistant ? "assistant" : "user"));
-  article.append(make("p", "message-label", assistant ? "Orion" : "You"));
+  const label = make("p", "message-label", assistant ? "Orion" : "You");
+  if (assistant) {
+    const mark = make("img");
+    mark.src = "/orion.svg";
+    mark.alt = "";
+    label.prepend(mark);
+  }
+  article.append(label);
   const body = make("div", "message-body");
   article.append(body);
   if (!assistant) {
@@ -280,13 +287,15 @@ function startChat() {
   return chat;
 }
 
-$("newChat").onclick = () => {
+function newConversation() {
   if (!activeChat() || activeChat().messages.length) startChat();
   setStatus("notice");
   render();
   if (drawer) setDrawer("");
   else promptInput.focus();
-};
+}
+$("newChat").onclick = newConversation;
+$("quickChat").onclick = newConversation;
 
 document.querySelectorAll("[data-tab]").forEach(button => {
   button.onclick = () => {
@@ -305,6 +314,7 @@ async function refreshAccount() {
     const response = await fetch("/api/account", {cache: "no-store"});
     if (!response.ok) throw new Error();
     const account = await response.json();
+    $("codespaceBackup").hidden = !account.storage || !account.login;
     $("githubSignIn").hidden = !account.enabled || Boolean(account.login);
     $("githubSignOut").hidden = !account.login;
     $("githubStatus").textContent = account.login ? "Signed in as @" + account.login :
@@ -479,6 +489,101 @@ $("clearTerminal").onclick = () => {
   $("terminalOutput").textContent = "";
   $("command").focus();
 };
+$("loadCodespaces").onclick = async () => {
+  const button = $("loadCodespaces");
+  button.disabled = true;
+  $("codespaceList").replaceChildren();
+  try {
+    let page = 1;
+    let more;
+    do {
+      const response = await fetch("/api/codespaces?page=" + page, {cache: "no-store"});
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error);
+      for (const item of result.codespaces) {
+        const link = make("a", "quiet", item.label + " ↗");
+        link.href = "https://" + item.name + ".github.dev";
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+        $("codespaceList").append(link);
+      }
+      more = result.more && ++page <= 20;
+    } while (more);
+    setStatus("codespaceStatus", $("codespaceList").children.length ? "" : "No Codespaces found.");
+  } catch (error) {
+    setStatus("codespaceStatus", error.message || "Could not load Codespaces.");
+  } finally {
+    button.disabled = false;
+  }
+};
+
+async function backupAction(action, snapshot) {
+  if (busy) {
+    setStatus("backupStatus", "Wait for Orion to finish its current reply.");
+    return;
+  }
+  const buttons = ["downloadBackup", "uploadBackup", "saveBackup", "restoreBackup"].map($);
+  for (const button of buttons) button.disabled = true;
+  try {
+    const data = action === "load" ? {} : action === "import" ? {snapshot} : {
+      chats, current,
+      settings: {name: load("name", "My workspace"), profile: $("profile").value, mode: $("mode").value}
+    };
+    const result = await api("/api/backup/" + action, data);
+    if (action === "export") {
+      const url = URL.createObjectURL(new Blob([JSON.stringify(result)], {type: "application/json"}));
+      const link = make("a");
+      link.href = url;
+      link.download = "orion-backup.json";
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
+    } else if (action !== "save") {
+      chats.splice(0, chats.length, ...result.chats);
+      failures.clear();
+      current = result.current;
+      save("chats", chats);
+      save("current", current);
+      for (const [name, value] of Object.entries(result.settings)) save(name, value);
+      $("projectTitle").textContent = result.settings.name;
+      $("workspaceName").value = result.settings.name;
+      $("profile").value = result.settings.profile;
+      $("mode").value = result.settings.mode;
+      syncMode();
+      selectedFile = "";
+      $("fileForm").hidden = true;
+      await refreshFiles();
+      render(true);
+    }
+    setStatus("backupStatus", {export: "Backup exported.", import: "Backup imported.",
+      save: "Saved inside the Codespace.", load: "Codespace backup restored."}[action]);
+  } catch (error) {
+    setStatus("backupStatus", error.message || "Could not complete backup action.");
+  } finally {
+    for (const button of buttons) button.disabled = false;
+  }
+}
+$("downloadBackup").onclick = () => backupAction("export");
+$("saveBackup").onclick = () => {
+  if (confirm("Save this workspace and replace any previous Codespace backup?")) backupAction("save");
+};
+$("restoreBackup").onclick = () => {
+  if (confirm("Replace the current chats, preferences, and files with the Codespace backup?")) backupAction("load");
+};
+$("uploadBackup").onclick = () => $("backupFile").click();
+$("backupFile").onchange = async () => {
+  const file = $("backupFile").files[0];
+  $("backupFile").value = "";
+  if (!file) return;
+  try {
+    if (file.size > 20 * 1024 * 1024) throw new Error("Backup exceeds 20 MB.");
+    const snapshot = JSON.parse(await file.text());
+    if (snapshot?.version !== 1) throw new Error("Unsupported Orion backup version.");
+    if (confirm("Replace the current chats, preferences, and files with this backup?")) await backupAction("import", snapshot);
+  } catch (error) {
+    setStatus("backupStatus", error.message || "Invalid backup.");
+  }
+};
+
 $("codespaceName").value = load("codespace", "");
 $("codespaceForm").onsubmit = event => {
   event.preventDefault();

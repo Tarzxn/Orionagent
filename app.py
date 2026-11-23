@@ -2,11 +2,12 @@ import os, json, re, ast, threading
 import base64
 import hashlib
 import secrets
+import sqlite3
 import time
 from urllib.parse import urlencode
 from io import BytesIO
 from zipfile import ZIP_DEFLATED, ZipFile
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
 from flask import Flask, request, jsonify, redirect, send_file, send_from_directory, session
 import requests
 
@@ -24,6 +25,10 @@ app.config.update(
     PERMANENT_SESSION_LIFETIME=86400,
 )
 
+CODESPACE_TOKENS = {}
+STATE_DB = os.environ.get("ORION_STATE_DB")
+if not STATE_DB and os.environ.get("CODESPACES") == "true":
+    STATE_DB = str(Path.home() / ".orion-codespace.sqlite3")
 WORKSPACES={}
 LOCK=threading.Lock()
 MAX_FILES=80
@@ -87,7 +92,7 @@ def client_asset(asset):
 
 @app.get("/api/account")
 def account():
-    return jsonify(enabled=GITHUB_ENABLED, login=session.get("github_login"))
+    return jsonify(enabled=GITHUB_ENABLED, login=session.get("github_login"), storage=bool(STATE_DB))
 
 
 @app.get("/auth/github")
@@ -104,6 +109,7 @@ def github_login():
         "state": state,
         "code_challenge": challenge,
         "code_challenge_method": "S256",
+        "scope": "codespace",
     })
     return redirect("https://github.com/login/oauth/authorize?" + query)
 
@@ -137,12 +143,27 @@ def github_callback():
             allow_redirects=False,
         )
         profile.raise_for_status()
-        login = profile.json()["login"]
+        identity = profile.json()
+        login, user_id = identity["login"], identity["id"]
+        if type(user_id) is not int or user_id < 1:
+            return redirect("/?github=failed")
         if not isinstance(login, str) or not re.fullmatch(r"[A-Za-z0-9-]{1,39}", login):
             return redirect("/?github=failed")
     except (requests.RequestException, ValueError, KeyError, TypeError):
         return redirect("/?github=failed")
+    with LOCK:
+        CODESPACE_TOKENS.pop(session.get("github_sid"), None)
+        now = time.time()
+        for sid, (_, expiry) in list(CODESPACE_TOKENS.items()):
+            if expiry <= now:
+                del CODESPACE_TOKENS[sid]
+        if len(CODESPACE_TOKENS) >= 500:
+            CODESPACE_TOKENS.pop(next(iter(CODESPACE_TOKENS)))
+        sid = secrets.token_urlsafe(32)
+        CODESPACE_TOKENS[sid] = (access_token, now + 86400)
     session.clear()
+    session["github_sid"] = sid
+    session["github_uid"] = user_id
     session.permanent = True
     session["github_login"] = login
     return redirect("/")
@@ -153,8 +174,114 @@ def github_logout():
     if request.headers.get("X-Orion-Action") != "logout":
         return jsonify(error="Invalid logout request"), 400
     if GITHUB_ENABLED:
+        with LOCK:
+            CODESPACE_TOKENS.pop(session.get("github_sid"), None)
         session.clear()
     return jsonify(ok=True)
+
+
+@app.get("/api/codespaces")
+def codespaces():
+    with LOCK:
+        entry = CODESPACE_TOKENS.get(session.get("github_sid"))
+    if not entry or entry[1] <= time.time():
+        return jsonify(error="Sign in with GitHub to load your Codespaces."), 401
+    try:
+        page = max(1, min(1000, request.args.get("page", 1, type=int)))
+        response = requests.get(
+            "https://api.github.com/user/codespaces",
+            headers={"Authorization": "Bearer " + entry[0], "Accept": "application/vnd.github+json"},
+            params={"per_page": 50, "page": page},
+            timeout=12,
+            allow_redirects=False,
+        )
+        if response.status_code in (401, 403):
+            return jsonify(error="GitHub denied Codespaces access. Sign in again and grant Codespaces access."), 403
+        response.raise_for_status()
+        result = response.json()
+        items = [
+            {"name": item["name"], "label": item.get("display_name") or item["name"]}
+            for item in result["codespaces"]
+            if re.fullmatch(r"[a-z0-9][a-z0-9-]{0,99}", item.get("name", ""))
+        ]
+        return jsonify(codespaces=items, more=result.get("total_count", 0) > page * 50)
+    except (requests.RequestException, ValueError, KeyError, TypeError):
+        return jsonify(error="Could not load Codespaces from GitHub."), 502
+
+
+def snapshot_project(data):
+    chats = data.get("chats")
+    settings = data.get("settings")
+    if not isinstance(chats, list) or not isinstance(settings, dict):
+        raise ValueError("Invalid backup data.")
+    clean = []
+    ids = set()
+    for chat in chats:
+        if not isinstance(chat, dict):
+            raise ValueError("Invalid conversation.")
+        chat_id, title, messages = (chat.get(field) for field in ("id", "title", "messages"))
+        if (not isinstance(chat_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", chat_id)
+                or chat_id in ids or not isinstance(title, str) or not isinstance(messages, list)):
+            raise ValueError("Invalid conversation.")
+        ids.add(chat_id)
+        if any(not isinstance(message, dict) or message.get("role") not in ("assistant", "user")
+               or not isinstance(message.get("content"), str) for message in messages):
+            raise ValueError("Invalid conversation message.")
+        clean.append({"id": chat_id, "title": title[:100],
+                      "messages": [{"role": message["role"], "content": message["content"]} for message in messages]})
+    files = data.get("files", {})
+    if (not isinstance(files, dict) or len(files) > MAX_FILES or
+            any(not path_ok(path) or not isinstance(content, str) or len(content) > MAX_FILE_SIZE
+                for path, content in files.items())):
+        raise ValueError("Invalid project files.")
+    current = data.get("current")
+    return {"version": 1, "chats": clean, "files": files,
+            "current": current if isinstance(current, str) and current in ids else None,
+            "settings": {
+                "name": str(settings.get("name", "My workspace"))[:80],
+                "profile": "cedar" if settings.get("profile") == "cedar" else "quill",
+                "mode": "agent" if settings.get("mode") == "agent" else "chat",
+            }}
+
+
+@app.post("/api/backup/<any(export,import,save,load):action>")
+def backup(action):
+    request.max_content_length = 24 * 1024 * 1024
+    data = json_body()
+    try:
+        space = get_space(data.get("workspace"))
+        if action == "export":
+            with LOCK:
+                data["files"] = space["files"].copy()
+            return jsonify(snapshot_project(data))
+        if action == "import":
+            snapshot = snapshot_project(data.get("snapshot") if isinstance(data.get("snapshot"), dict) else {})
+            with LOCK:
+                space["files"] = snapshot["files"].copy()
+            return jsonify(snapshot)
+        if not STATE_DB or not session.get("github_uid"):
+            return jsonify(error="Open Orion inside your Codespace and sign in with GitHub."), 403
+        if action == "save":
+            with LOCK:
+                data["files"] = space["files"].copy()
+            snapshot = snapshot_project(data)
+        with sqlite3.connect(STATE_DB) as db:
+            db.execute("CREATE TABLE IF NOT EXISTS snapshots (owner INTEGER PRIMARY KEY, payload TEXT NOT NULL)")
+            if action == "save":
+                db.execute("INSERT INTO snapshots VALUES (?, ?) ON CONFLICT(owner) DO UPDATE SET payload=excluded.payload",
+                           (session["github_uid"], json.dumps(snapshot)))
+                return jsonify(ok=True)
+            row = db.execute("SELECT payload FROM snapshots WHERE owner=?", (session["github_uid"],)).fetchone()
+        if not row:
+            return jsonify(error="No backup saved in this Codespace yet."), 404
+        snapshot = snapshot_project(json.loads(row[0]))
+        with LOCK:
+            space["files"] = snapshot["files"].copy()
+        return jsonify(snapshot)
+    except ValueError as error:
+        return jsonify(error=str(error)), 400
+    except sqlite3.Error:
+        return jsonify(error="Could not access the Codespace backup database."), 503
 
 
 @app.get('/health')

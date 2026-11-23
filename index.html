@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#faf6ef">
+<meta name="theme-color" content="#f7f5f0">
 <title>Orion — Coding studio</title>
 <link rel="icon" href="/orion.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/orion.css">
@@ -42,16 +42,17 @@
   <header class="top">
     <button class="icon mobile" id="menuBtn" aria-label="Open conversations" aria-controls="sidebar" aria-expanded="false"><svg><use href="#i-menu"/></svg></button>
     <div id="mobileModel" class="mobile mobile-model"></div>
-    <div class="project"><svg><use href="#i-folder"/></svg><span id="projectTitle">My workspace</span></div>
+    <div class="project"><span id="projectTitle">My workspace</span></div>
+    <button class="icon quick-chat" id="quickChat" aria-label="Start new conversation" title="New conversation"><svg><use href="#i-plus"/></svg></button>
     <button class="icon workspace-toggle" id="rightBtn" aria-label="Toggle workspace" aria-controls="workspace" aria-expanded="false"><svg><use href="#i-panel"/></svg></button>
   </header>
   <div class="chat" id="chat">
     <section class="welcome" id="welcome">
       <img class="orbit" src="/orion.svg" alt="">
-      <h1>What’s on your mind?</h1>
+      <h1>What would you like to make?</h1>
       <div class="suggestions">
-        <button data-prompt="Help me build a small web app from scratch.">Build a web app</button>
-        <button data-prompt="Help me debug this code. Ask me for the relevant snippet and error.">Debug my code</button>
+        <button data-prompt="Help me build a small web app from scratch."><svg><use href="#i-code"/></svg> Build a web app</button>
+        <button data-prompt="Help me debug this code. Ask me for the relevant snippet and error."><svg><use href="#i-spark"/></svg> Debug my code</button>
       </div>
     </section>
     <div id="messages" class="messages" role="log" aria-label="Conversation"></div>
@@ -98,6 +99,9 @@
     <div class="codespaces">
       <h3>GitHub Codespaces</h3>
       <p class="hint">Open your VM in GitHub’s browser editor to use its terminal.</p>
+      <button class="secondary" id="loadCodespaces">List my Codespaces</button>
+      <div id="codespaceList"></div>
+      <p class="hint" id="codespaceStatus" role="status" hidden></p>
       <form id="codespaceForm">
         <label for="codespaceName">Codespace name</label>
         <input id="codespaceName" placeholder="e.g. swift-orbit-123" autocomplete="off" autocapitalize="off" spellcheck="false" pattern="[a-zA-Z0-9][a-zA-Z0-9\-]{0,99}" required>
@@ -123,6 +127,20 @@
   <label for="workspaceName">Workspace name</label><input id="workspaceName" maxlength="80">
   <div class="dialog-actions"><button type="button" class="secondary" id="cancelSettings">Cancel</button><button class="primary">Save settings</button></div>
 </form>
+<section class="account">
+  <h3>Workspace backup</h3>
+  <p class="hint" id="backupHelp">Export chats, project files, and preferences for transfer to a Codespace.</p>
+  <div class="dialog-actions">
+    <button class="secondary" id="downloadBackup">Export backup</button>
+    <button class="secondary" id="uploadBackup">Import backup</button>
+  </div>
+  <div class="dialog-actions" id="codespaceBackup" hidden>
+    <button class="secondary" id="saveBackup">Save to Codespace</button>
+    <button class="secondary" id="restoreBackup">Restore from Codespace</button>
+  </div>
+  <input type="file" id="backupFile" accept=".json,application/json" hidden>
+  <p class="hint" id="backupStatus" role="status" hidden></p>
+</section>
 </dialog>
 <dialog id="newFileModal">
 <form id="newFileForm">

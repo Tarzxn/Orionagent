@@ -32,3 +32,13 @@ This is a personal-use MVP, **not** a production multi-tenant coding sandbox. Pr
 Register a GitHub OAuth App for your Orion deployment. Set its authorization callback URL to your Orion URL plus `/auth/github/callback`. Add `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `GITHUB_CALLBACK_URL` (the exact callback URL), and `ORION_SESSION_SECRET` (a stable, randomly generated secret) in Render’s environment. Keep these values out of Git. Orion uses GitHub for account identity and keeps chats and credentials in the current browser.
 
 Under Workspace → Terminal, open an existing Codespace using its permanent name from [GitHub Codespaces](https://github.com/codespaces). The VM shell runs in GitHub’s browser editor. Orion’s terminal works with Orion’s virtual project files. Export the project ZIP to move files between environments.
+
+### Save inside a Codespace
+
+1. On your hosted Orion, open **Settings → Export backup** to bring along existing chats, files and preferences.
+2. In your Codespace, install the root requirements and start Orion with `gunicorn app:app --bind 0.0.0.0:8000 --workers 1 --timeout 120`.
+3. Keep port 8000 private in **Ports**, and open its forwarded URL. Register a GitHub OAuth app using that URL plus `/auth/github/callback`. Set the four OAuth variables above as Codespaces secrets and restart Orion after those variables are available. Set `ORION_STATE_DB` to a writable path under `/workspaces` outside your repository, for example `/workspaces/.orion.sqlite3`, to retain the backup across container rebuilds. Without this override the database lives in your Codespace home.
+4. Sign in, import your backup if needed, then choose **Save to Codespace**. Choose **Restore from Codespace** after reopening Orion or moving to a new browser. This is a manual snapshot. A save replaces the previous snapshot for your GitHub account on that Codespace.
+5. **Workspace → Terminal → List my Codespaces** uses your GitHub session to list and open VMs. Sign in again if the server restarts or your session expires.
+
+Backups contain conversations, project files and preferences. Groq keys and GitHub tokens are excluded. The Render instance and the Codespace instance exchange data through backup export and import. Deleting a Codespace also removes its local backup.

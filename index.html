@@ -79,10 +79,10 @@
         <div id="desktopModel"><select id="profile" aria-label="Model profile"><option value="quill">Quill · Fast</option><option value="cedar">Cedar · Deep</option></select></div>
         <div class="mobile mobile-tools">
           <button type="button" id="composerTools" class="icon" aria-label="Composer options" aria-expanded="false" aria-controls="mobileMode"><svg><use href="#i-plus"/></svg></button>
-          <span id="agentBadge" hidden>Agent</span>
+          <span id="agentBadge" hidden></span>
           <div id="mobileMode" class="mode-menu" hidden></div>
         </div>
-        <div id="desktopMode"><select id="mode" aria-label="Assistant mode"><option value="chat">Chat</option><option value="agent">Agent</option></select></div>
+        <div id="desktopMode"><select id="mode" aria-label="Assistant mode"><option value="chat">Chat</option><option value="plan">Plan</option><option value="agent">Agent</option></select></div>
         <button type="button" class="icon mic" id="micBtn" aria-label="Voice input" aria-pressed="false"><svg><use href="#i-mic"/></svg></button>
         <button class="send" id="sendBtn" aria-label="Send message" disabled><svg><use href="#i-send"/></svg></button>
       </div>
@@ -96,12 +96,14 @@
   </div>
   <section id="agentTab">
     <article class="card"><div class="tile"><svg><use href="#i-spark"/></svg></div><h3>Agent activity</h3><p id="agentStatus" role="status">Ready for a task</p><ol id="events"></ol></article>
+    <div id="agentChanges"></div>
     <p class="hint">Choose Agent in the composer to let Orion work with your project files.</p>
   </section>
   <section id="filesTab" hidden>
     <div class="section-head"><h3>Project files</h3><button class="secondary" id="addFile">New file</button></div>
+    <button class="secondary" id="importProjectFile">Import file</button><input type="file" id="projectFileInput" hidden>
     <div id="fileList"></div>
-    <form id="fileForm" hidden><label for="fileContent" id="fileName"></label><textarea id="fileContent" spellcheck="false"></textarea><button class="primary">Save file</button></form>
+    <form id="fileForm" hidden><label for="fileContent" id="fileName"></label><textarea id="fileContent" spellcheck="false"></textarea><button class="primary">Save file</button> <button type="button" class="secondary" id="downloadProjectFile">Download</button></form>
   </section>
   <section id="terminalTab" hidden>
     <div class="shell">

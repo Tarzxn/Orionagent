@@ -5,6 +5,8 @@ import secrets
 import sqlite3
 import time
 from urllib.parse import urlencode
+from difflib import unified_diff
+from html.parser import HTMLParser
 from io import BytesIO
 from zipfile import ZIP_DEFLATED, ZipFile
 from pathlib import Path, PurePosixPath
@@ -51,14 +53,60 @@ def path_ok(path):
             and not any(part.startswith('.') or ':' in part for part in p.parts)
             and all(ord(character) >= 32 for character in path))
 
+def verify_file(path, content):
+    suffix = PurePosixPath(path).suffix.lower()
+    try:
+        if suffix == ".py":
+            compile(content, path, "exec")
+            return {"check": "Python compilation", "passed": True}
+        if suffix == ".json":
+            json.loads(content)
+            return {"check": "JSON parsing", "passed": True}
+        if suffix in (".html", ".htm"):
+            parser = HTMLParser()
+            parser.feed(content)
+            parser.close()
+            return {"check": "HTML tokenization only; scripts were not run", "passed": True}
+    except (ValueError, SyntaxError, RecursionError) as error:
+        return {"check": "Static validation", "passed": False, "error": str(error)[:500]}
+    return {"check": "No static verifier for this file type", "passed": None}
+
+
+def patch_view(before, after):
+    changes = []
+    for path in sorted(before.keys() | after.keys()):
+        if before.get(path) == after.get(path):
+            continue
+        status = "added" if path not in before else "deleted" if path not in after else "modified"
+        diff = "".join(unified_diff(before.get(path, "").splitlines(keepends=True),
+                                    after.get(path, "").splitlines(keepends=True),
+                                    fromfile="before/" + path, tofile="after/" + path))
+        changes.append({"path": path, "status": status, "diff": diff[:10000],
+                        "truncated": len(diff) > 10000})
+    return changes
+
+
 def tool_execute(space,name,args):
     if not isinstance(args, dict):
         return {'error': 'Invalid tool arguments'}
     files=space['files']
     path=args.get('path','')
     if name=='list_files': return {'files':sorted(files)}
-    if name in ('read_file','write_file','delete_file') and not path_ok(path):return {'error':'Invalid path'}
+    if name in ('read_file','write_file','delete_file','verify_file','edit_file') and not path_ok(path):return {'error':'Invalid path'}
     if name=='read_file':return {'content':files.get(path),'error':None if path in files else 'File not found'}
+    if name == 'verify_file':
+        if path not in files:
+            return {'error': 'File not found'}
+        return verify_file(path, files[path])
+    if name == "edit_file":
+        if path not in files:
+            return {"error": "File not found"}
+        old, new = args.get("old_text"), args.get("new_text")
+        if not isinstance(old, str) or not old or not isinstance(new, str):
+            return {"error": "Provide a nonempty old_text and a string new_text"}
+        if files[path].count(old) != 1:
+            return {"error": "old_text must match exactly once. Read the file and use more context."}
+        return tool_execute(space, "write_file", {"path": path, "content": files[path].replace(old, new, 1)})
     if name=='write_file':
         content=args.get('content','')
         if not isinstance(content,str) or len(content)>MAX_FILE_SIZE:return {'error':'File too large'}
@@ -84,6 +132,25 @@ def tool_execute(space,name,args):
     return {'error':'Unknown tool'}
 
 TOOLS=[{'type':'function','function':{'name':'list_files','description':'List virtual project files','parameters':{'type':'object','properties':{}}}}, {'type':'function','function':{'name':'read_file','description':'Read a project file','parameters':{'type':'object','properties':{'path':{'type':'string'}},'required':['path']}}}, {'type':'function','function':{'name':'write_file','description':'Create or overwrite a project file','parameters':{'type':'object','properties':{'path':{'type':'string'},'content':{'type':'string'}},'required':['path','content']}}}, {'type':'function','function':{'name':'delete_file','description':'Delete a virtual project file','parameters':{'type':'object','properties':{'path':{'type':'string'}},'required':['path']}}}, {'type':'function','function':{'name':'run_command','description':'Run restricted virtual workspace command (ls, pwd, cat, Python syntax check). No arbitrary shell execution.','parameters':{'type':'object','properties':{'command':{'type':'string'}},'required':['command']}}}]
+
+TOOLS.append({"type": "function", "function": {
+    "name": "verify_file", "description": "Statically check a Python, JSON, or HTML file. Does not run it.",
+    "parameters": {"type": "object", "properties": {"path": {"type": "string"}}, "required": ["path"]},
+}})
+
+TOOLS.append({"type": "function", "function": {
+    "name": "edit_file", "description": "Replace one exact, unique text span in an existing file.",
+    "parameters": {"type": "object", "properties": {
+        "path": {"type": "string"}, "old_text": {"type": "string"}, "new_text": {"type": "string"}
+    }, "required": ["path", "old_text", "new_text"]},
+}})
+
+# Review criteria adapted from Ray (MIT), see LICENSE-Ray.txt.
+REVIEW_CRITERIA = (
+    "Judge only against the user's request, the tool results and the draft answer. "
+    "Flag requirements not met, claims the tool results do not support, "
+    "failed or skipped checks reported as success, missing files, wrong numbers, and unanswered questions."
+)
 
 @app.get('/')
 def index():return send_from_directory(app.root_path,'index.html')
@@ -259,7 +326,7 @@ def snapshot_project(data):
             "settings": {
                 "name": str(settings.get("name", "My workspace"))[:80],
                 "profile": "cedar" if settings.get("profile") == "cedar" else "quill",
-                "mode": "agent" if settings.get("mode") == "agent" else "chat",
+                "mode": settings["mode"] if settings.get("mode") in ("agent", "plan") else "chat",
             }}
 
 
@@ -342,49 +409,123 @@ def json_body():
 
 @app.post('/api/chat')
 def chat():
-    data=json_body()
-    key=data.get('api_key')
-    key=key.strip() if isinstance(key,str) else ''
-    if not re.fullmatch(r'gsk_[A-Za-z0-9_-]{15,}',key):return jsonify(error='Add your Groq API key in Settings.'),400
-    try:space=get_space(data.get('workspace'))
-    except ValueError as e:return jsonify(error=str(e)),400
-    mode=data.get('mode','chat');profile=data.get('profile','quill')
-    if profile not in ('quill','cedar') or mode not in ('chat','agent'):return jsonify(error='Invalid mode'),400
-    history=data.get('messages',[])
-    if not isinstance(history,list):return jsonify(error='Invalid messages'),400
-    messages=[{'role':'system','content':SYSTEM+'\nCurrent profile: '+profile+'. '+('Use tools when needed to complete the coding task.' if mode=='agent' else 'Respond conversationally; do not modify files.')}]
-    for m in history[-18:]:
-        if isinstance(m,dict) and m.get('role') in ('user','assistant') and isinstance(m.get('content'),str):messages.append({'role':m['role'],'content':m['content'][:12000]})
-    if len(messages)==1:return jsonify(error='Message required'),400
-    model=os.environ.get('GROQ_MODEL','openai/gpt-oss-120b')
-    events=[]; answer=''
+    data = json_body()
+    key = data.get("api_key")
+    if not isinstance(key, str) or not re.fullmatch(r"gsk_[A-Za-z0-9_-]{15,}", key.strip()):
+        return jsonify(error="Add your Groq API key in Settings."), 400
     try:
-        for i in range(7 if mode=='agent' else 1):
-            payload={'model':model,'messages':messages,'temperature':0.2 if profile=='cedar' else 0.5,'max_tokens':3500}
-            if mode=='agent':payload.update(tools=TOOLS,tool_choice='auto')
-            r=requests.post('https://api.groq.com/openai/v1/chat/completions',headers={'Authorization':'Bearer '+key,'Content-Type':'application/json'},json=payload,timeout=75)
-            if not r.ok:
-                try:detail=r.json().get('error',{}).get('message','Provider error')
-                except ValueError:detail='Provider error'
-                return jsonify(error='Groq: '+str(detail)[:400]),502
-            msg=r.json()['choices'][0]['message']
-            calls=msg.get('tool_calls') or []
-            if not calls:answer=msg.get('content') or '';break
-            messages.append({'role':'assistant','content':msg.get('content'),'tool_calls':calls})
-            for call in calls:
-                name=call['function']['name']
-                try:args=json.loads(call['function'].get('arguments','{}'))
-                except ValueError:args={}
-                if not isinstance(args,dict): args={}
-                with LOCK:
-                    result=tool_execute(space,name,args)
-                events.append({'tool':name,'args':{k:(v[:100] if isinstance(v,str) else v) for k,v in args.items() if k!='content'},'result':result if name!='read_file' else {'read':args.get('path')}})
-                messages.append({'role':'tool','tool_call_id':call['id'],'content':json.dumps(result)[:60000]})
-        else:answer='I reached the tool-step limit. Review the changes and ask me to continue.'
-    except requests.RequestException:return jsonify(error='Unable to reach Groq. Try again.'),502
-    except (KeyError,TypeError,ValueError):return jsonify(error='Unexpected provider response.'),502
+        space = get_space(data.get("workspace"))
+    except ValueError as error:
+        return jsonify(error=str(error)), 400
+
+    mode = data.get("mode", "chat")
+    profile = data.get("profile", "quill")
+    history = data.get("messages")
+    if mode not in ("chat", "plan", "agent") or profile not in ("quill", "cedar"):
+        return jsonify(error="Invalid mode or profile."), 400
+    if not isinstance(history, list):
+        return jsonify(error="Invalid messages."), 400
+    instructions = {
+        "chat": "Respond conversationally.",
+        "plan": "Inspect the project using read-only tools where useful. Give a concrete implementation and verification plan. Do not claim edits.",
+        "agent": "Inspect relevant files first. Build or edit the actual project files when asked. Use edit_file for focused changes to existing files. Verify changed files, fix discovered issues, and report checks honestly. For benign HTML demos, prefer a complete runnable artifact and check external in-browser dependencies.",
+    }
+    messages = [{"role": "system", "content": SYSTEM + "\nProfile: " + profile + ". " + instructions[mode]}]
+    for message in history[-20:]:
+        if (isinstance(message, dict) and message.get("role") in ("user", "assistant")
+                and isinstance(message.get("content"), str)):
+            messages.append({"role": message["role"], "content": message["content"][-24000:]})
+    if len(messages) == 1 or messages[-1]["role"] != "user":
+        return jsonify(error="Send a user message to continue."), 400
+
     with LOCK:
-        files = space['files'].copy()
-    return jsonify(answer=answer,events=events,files=files)
+        original = space["files"].copy()
+    staged = {"files": original.copy()}
+    model = os.environ.get("GROQ_MODEL", "openai/gpt-oss-120b")
+    tools = TOOLS if mode == "agent" else [
+        tool for tool in TOOLS if tool["function"]["name"] in ("list_files", "read_file", "verify_file")
+    ] if mode == "plan" else []
+    names = {tool["function"]["name"] for tool in tools}
+    deadline = time.monotonic() + 103
+    events, checks = [], []
+    reviewed = False
+    answer = ""
+    rounds = 1 if mode == "chat" else (10 if profile == "cedar" else 7)
+
+    try:
+        for round_index in range(rounds):
+            remaining = deadline - time.monotonic()
+            if remaining <= 1:
+                return jsonify(error="Groq ran out of time. Try a smaller task."), 504
+            final_round = round_index == rounds - 1
+            payload = {"model": model, "messages": messages, "temperature": 0.2 if profile == "cedar" else 0.5,
+                       "max_completion_tokens": 8192 if mode == "agent" else 4096}
+            if model in ("openai/gpt-oss-120b", "openai/gpt-oss-20b"):
+                payload["reasoning_effort"] = "high" if profile == "cedar" else "low"
+            if tools and not final_round:
+                payload.update(tools=tools, tool_choice="auto")
+            if final_round and tools:
+                payload["messages"] = [*messages, {"role": "user", "content":
+                    "Summarize the completed work and unverified items. Do not call additional tools."}]
+            response = requests.post("https://api.groq.com/openai/v1/chat/completions",
+                                     headers={"Authorization": "Bearer " + key.strip()},
+                                     json=payload, timeout=min(48, remaining))
+            if not response.ok:
+                return jsonify(error="Groq request failed (" + str(response.status_code) + "). Check your key, model, and quota."), 502
+            choice = response.json()["choices"][0]
+            message = choice["message"]
+            calls = message.get("tool_calls") or []
+            if choice.get("finish_reason") == "length":
+                return jsonify(error="Groq hit its output limit. Split the task into smaller changes."), 502
+            if calls:
+                if not tools or final_round:
+                    return jsonify(error="Groq returned unexpected tool calls."), 502
+                messages.append({"role": "assistant", "content": message.get("content"), "tool_calls": calls})
+                for call in calls:
+                    name = call["function"]["name"]
+                    try:
+                        args = json.loads(call["function"].get("arguments", "{}"))
+                    except (ValueError, TypeError):
+                        args = {}
+                    if not isinstance(args, dict):
+                        args = {}
+                    if name not in names:
+                        result = {"error": "Tool unavailable in this mode"}
+                    else:
+                        result = tool_execute(staged, name, args)
+                    path = args.get("path")
+                    events.append({"tool": name, "args": {"path": path[:160]} if isinstance(path, str) else {},
+                                   "result": {"error": result["error"]} if result.get("error") else {}})
+                    messages.append({"role": "tool", "tool_call_id": call["id"],
+                                     "content": json.dumps(result, ensure_ascii=False)})
+                continue
+
+            answer = (message.get("content") or "").strip()
+            if not answer:
+                return jsonify(error="Groq returned an empty answer."), 502
+            if mode == "agent" and profile == "cedar" and not reviewed and not final_round and original != staged["files"]:
+                reviewed = True
+                messages.extend([{"role": "assistant", "content": answer}, {"role": "user", "content":
+                    "Review the staged changes. " + REVIEW_CRITERIA + " Inspect files, run applicable checks, fix concrete problems, and report what you verified."}])
+                continue
+            break
+    except requests.RequestException:
+        return jsonify(error="Unable to reach Groq. Try again."), 502
+    except (KeyError, IndexError, TypeError, ValueError):
+        return jsonify(error="Unexpected Groq response."), 502
+
+    changes = patch_view(original, staged["files"])
+    for change in changes:
+        path = change["path"]
+        if path in staged["files"]:
+            checks.append({"path": path, **verify_file(path, staged["files"][path])})
+    if any(check["passed"] is False for check in checks):
+        return jsonify(answer=answer, events=events, changes=changes, checks=checks, applied=False)
+    if changes:
+        with LOCK:
+            if space["files"] != original:
+                return jsonify(error="The workspace changed while Orion was working. Retry against the latest files."), 409
+            space["files"] = staged["files"]
+    return jsonify(answer=answer, events=events, changes=changes, checks=checks, applied=True)
 
 if __name__=='__main__':app.run(port=int(os.environ.get('PORT','5000')))

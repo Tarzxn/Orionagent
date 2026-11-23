@@ -303,6 +303,19 @@ function render(forceBottom = false) {
     make("li", "", [tool.replaceAll("_", " "), args?.path, result?.error].filter(Boolean).join(" · "))
   ));
   $("agentStatus").textContent = chat?.status || "Ready for a task";
+  const changes = chat?.changes || [];
+  const checks = new Map((chat?.checks || []).map(check => [check.path, check]));
+  $("agentChanges").replaceChildren(...changes.map(change => {
+    const panel = make("details", "card");
+    const check = checks.get(change.path);
+    panel.append(make("summary", "", change.status + " · " + change.path));
+    if (check) {
+      const status = check.passed === null ? "Skipped" : check.passed ? "Passed" : "Failed";
+      panel.append(make("p", "hint", status + " · " + check.check + (check.error ? ": " + check.error : "")));
+    }
+    if (change.diff) panel.append(make("pre", "", change.diff + (change.truncated ? "\n… diff truncated" : "")));
+    return panel;
+  }));
 }
 
 function startChat() {
@@ -382,9 +395,10 @@ $("settingsForm").onsubmit = event => {
 
 $("profile").onchange = () => save("profile", $("profile").value);
 function syncMode() {
-  const agent = $("mode").value === "agent";
-  $("agentBadge").hidden = !agent;
-  $("composerTools").classList.toggle("agent-selected", agent);
+  const mode = $("mode").value;
+  $("agentBadge").hidden = mode === "chat";
+  $("agentBadge").textContent = mode === "plan" ? "Plan" : "Agent";
+  $("composerTools").classList.toggle("agent-selected", mode !== "chat");
 }
 $("mode").onchange = () => {
   save("mode", $("mode").value);
@@ -463,6 +477,33 @@ async function openFile(path) {
     if (read === fileRead) setStatus("panelNotice", error.message);
   }
 }
+
+$("importProjectFile").onclick = () => $("projectFileInput").click();
+$("projectFileInput").onchange = async () => {
+  const file = $("projectFileInput").files[0];
+  $("projectFileInput").value = "";
+  if (!file) return;
+  try {
+    if (file.size > 200000) throw new Error("Choose a text file under 200 KB.");
+    const content = await file.text();
+    if (content.includes("\0")) throw new Error("Choose a text file.");
+    await work("write_file", {path: file.name, content, create_only: true});
+    await refreshFiles();
+    await openFile(file.name);
+    setStatus("panelNotice", "Imported " + file.name);
+  } catch (error) {
+    setStatus("panelNotice", error.message);
+  }
+};
+$("downloadProjectFile").onclick = () => {
+  if (!selectedFile) return;
+  const url = URL.createObjectURL(new Blob([$("fileContent").value], {type: "text/plain;charset=utf-8"}));
+  const link = make("a");
+  link.href = url;
+  link.download = selectedFile.split("/").pop();
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+};
 
 $("fileForm").onsubmit = async event => {
   event.preventDefault();
@@ -677,8 +718,10 @@ async function sendMessage(content, retry) {
     });
     chat.messages.push({role: "assistant", content: result.answer || "Task finished."});
     chat.events = result.events || [];
-    chat.status = "Response complete";
-    setStatus("notice");
+    chat.changes = result.changes || [];
+    chat.checks = result.checks || [];
+    chat.status = result.applied === false ? "Changes blocked by a failed static check" : "Response complete";
+    setStatus("notice", result.applied === false ? "Changes were discarded. Open Workspace → Agent to see the failed check." : "");
     if (mode === "agent") await refreshFiles();
   } catch (error) {
     chat.messages.pop();

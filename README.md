@@ -46,3 +46,7 @@ Under Workspace → Terminal, open an existing Codespace using its permanent nam
 5. **Workspace → Terminal → List my Codespaces** uses your GitHub session to list and open VMs. Sign in again if the server restarts or your session expires.
 
 Backups contain conversations, project files and preferences. Groq keys and GitHub tokens are excluded. The Render instance and the Codespace instance exchange data through backup export and import. Deleting a Codespace also removes its local backup.
+
+## Plan, build and review
+
+Use **Workspace → Files → Import file** to bring in a local text file. Choose **Plan** to inspect files without editing. Choose **Agent** to make changes. **Cedar** uses higher reasoning effort on Groq GPT‑OSS and reviews staged edits against the original request. The **Agent** workspace tab shows what changed and the static checks. Failed static checks discard the staged changes, as do provider errors. Concurrent edits are detected before applying a patch. HTML tokenization does not verify browser behavior. Download the resulting file or export the project ZIP.

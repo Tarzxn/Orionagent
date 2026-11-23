@@ -31,6 +31,7 @@
   <div class="brand"><img src="/orion.svg" alt=""> <span>Orion</span><button class="icon mobile" id="closeHistory" aria-label="Close conversations"><svg><use href="#i-close"/></svg></button></div>
   <button class="new-chat" id="newChat"><svg><use href="#i-plus"/></svg> New conversation</button>
   <h2 class="eyebrow">Conversations</h2>
+  <input id="historySearch" type="search" aria-label="Search conversations" placeholder="Search conversations">
   <nav id="chats" aria-label="Chat history"></nav>
   <footer class="side-footer">
     <button class="quiet" id="exportBtn"><svg><use href="#i-download"/></svg> Export project</button>
@@ -42,24 +43,22 @@
     <button class="icon mobile" id="menuBtn" aria-label="Open conversations" aria-controls="sidebar" aria-expanded="false"><svg><use href="#i-menu"/></svg></button>
     <div id="mobileModel" class="mobile mobile-model"></div>
     <div class="project"><svg><use href="#i-folder"/></svg><span id="projectTitle">My workspace</span></div>
-    <button class="icon workspace-toggle" id="rightBtn" aria-label="Toggle workspace" aria-controls="workspace" aria-expanded="true"><svg><use href="#i-panel"/></svg></button>
+    <button class="icon workspace-toggle" id="rightBtn" aria-label="Toggle workspace" aria-controls="workspace" aria-expanded="false"><svg><use href="#i-panel"/></svg></button>
   </header>
   <div class="chat" id="chat">
     <section class="welcome" id="welcome">
       <img class="orbit" src="/orion.svg" alt="">
-      <h1>What are we<br><em>building today?</em></h1>
-      <p>Talk through an idea, debug a problem, or build something with Orion.</p>
+      <h1>What’s on your mind?</h1>
       <div class="suggestions">
-        <button data-prompt="Help me build a small web app from scratch."><svg><use href="#i-code"/></svg> Build a web app <svg class="arrow"><use href="#i-arrow"/></svg></button>
-        <button data-prompt="Help me debug this code. Ask me for the relevant snippet and error."><svg><use href="#i-spark"/></svg> Debug my code <svg class="arrow"><use href="#i-arrow"/></svg></button>
-        <button data-prompt="Help me turn a project idea into an implementation plan."><svg><use href="#i-folder"/></svg> Plan a project <svg class="arrow"><use href="#i-arrow"/></svg></button>
-        <button data-prompt="Explain a Python concept using a short example."><svg><use href="#i-chat"/></svg> Explain Python <svg class="arrow"><use href="#i-arrow"/></svg></button>
+        <button data-prompt="Help me build a small web app from scratch.">Build a web app</button>
+        <button data-prompt="Help me debug this code. Ask me for the relevant snippet and error.">Debug my code</button>
       </div>
     </section>
     <div id="messages" class="messages" role="log" aria-label="Conversation"></div>
   </div>
   <div class="composer-area">
     <p class="notice" id="notice" role="status" hidden></p>
+    <button type="button" class="secondary" id="retryBtn" hidden>Retry message</button>
     <form id="composer" class="composer">
       <textarea id="prompt" aria-label="Message Orion" placeholder="Message Orion…" rows="1"></textarea>
       <div class="composer-controls">
@@ -91,15 +90,32 @@
     <form id="fileForm" hidden><label for="fileContent" id="fileName"></label><textarea id="fileContent" spellcheck="false"></textarea><button class="primary">Save file</button></form>
   </section>
   <section id="terminalTab" hidden>
-    <h3>Virtual terminal</h3>
-    <p class="hint">Try <code>ls</code>, <code>pwd</code>, <code>cat file</code> or <code>python -m py_compile file</code>.</p>
-    <pre id="terminalOutput" role="log">Orion virtual workspace ready.</pre>
-    <form id="terminalForm"><input id="command" aria-label="Workspace command" placeholder="Enter a command" autocomplete="off"><button class="primary">Run command</button></form>
+    <div class="shell">
+      <div class="shell-header"><span>Terminal · Orion workspace</span><button type="button" id="clearTerminal">Clear</button></div>
+      <pre id="terminalOutput" role="log">Type help for available commands.</pre>
+      <form id="terminalForm"><label for="command">orion $</label><input id="command" aria-label="Workspace command" placeholder="Enter a command" autocomplete="off" autocapitalize="off" spellcheck="false"><button aria-label="Run command">↵</button></form>
+    </div>
+    <div class="codespaces">
+      <h3>GitHub Codespaces</h3>
+      <p class="hint">Open your VM in GitHub’s browser editor to use its terminal.</p>
+      <form id="codespaceForm">
+        <label for="codespaceName">Codespace name</label>
+        <input id="codespaceName" placeholder="e.g. swift-orbit-123" autocomplete="off" autocapitalize="off" spellcheck="false" pattern="[a-zA-Z0-9][a-zA-Z0-9\-]{0,99}" required>
+        <button class="secondary">Open VM</button>
+      </form>
+      <a href="https://github.com/codespaces" target="_blank" rel="noopener noreferrer">Manage Codespaces ↗</a>
+    </div>
   </section>
   <p class="panel-notice" id="panelNotice" role="status" hidden></p>
 </aside>
 </div>
 <dialog id="settingsModal">
+<section class="account">
+  <h2>GitHub account</h2>
+  <p id="githubStatus" class="hint" role="status">Checking sign-in…</p>
+  <a class="secondary" href="/auth/github" id="githubSignIn" hidden>Sign in with GitHub</a>
+  <button class="secondary" id="githubSignOut" type="button" hidden>Sign out of Orion</button>
+</section>
 <form id="settingsForm">
   <h2>Settings</h2><p class="hint">Connect Orion to your Groq account.</p>
   <label for="keyInput">Groq API key</label><input type="password" id="keyInput" autocomplete="off" placeholder="gsk_..." aria-describedby="keyHelp">

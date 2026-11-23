@@ -18,8 +18,9 @@ const chats = load("chats", []);
 let current = load("current", null);
 let key = load("key", "");
 let busy = false;
+const failures = new Map();
 let drawer = "";
-let workspaceOpen = load("workspace_open", true);
+let workspaceOpen = load("workspace_open", false);
 let selectedFile = "";
 let fileRead = 0;
 let knownFiles = [];
@@ -139,7 +140,9 @@ function updatePrompt() {
 }
 
 function renderChats() {
-  const rows = chats.map(chat => {
+  const query = $("historySearch").value.trim().toLowerCase();
+  const rows = chats.filter(chat => chat.title.toLowerCase().includes(query) ||
+    chat.messages.some(message => message.content.toLowerCase().includes(query))).map(chat => {
     const button = make("button", "quiet");
     const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
     const use = document.createElementNS(icon.namespaceURI, "use");
@@ -158,7 +161,66 @@ function renderChats() {
     };
     return button;
   });
-  $("chats").replaceChildren(...rows);
+  $("chats").replaceChildren(...(rows.length ? rows : [make("p", "hint", query ? "No matching conversations." : "No conversations yet.")]));
+}
+
+$("historySearch").oninput = renderChats;
+
+function copyButton(label, value) {
+  const button = make("button", "", label);
+  button.type = "button";
+  button.onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(value);
+      button.textContent = "Copied";
+    } catch {
+      button.textContent = "Copy unavailable";
+    }
+    setTimeout(() => { button.textContent = label; }, 1600);
+  };
+  return button;
+}
+
+function appendInline(parent, text) {
+  for (const span of text.split(/(`[^`\n]+`|\*\*[^*\n]+\*\*)/g)) {
+    if (span.startsWith("`") && span.endsWith("`") && span.length > 2) {
+      parent.append(make("code", "", span.slice(1, -1)));
+    } else if (span.startsWith("**") && span.endsWith("**") && span.length > 4) {
+      parent.append(make("strong", "", span.slice(2, -2)));
+    } else parent.append(document.createTextNode(span));
+  }
+}
+
+function appendProse(body, text) {
+  let list = null;
+  let paragraph = null;
+  for (const line of text.split("\n")) {
+    const heading = line.match(/^#{1,6}\s+(.+)$/);
+    const item = line.match(/^\s*(?:(\d+)\.|[-*])\s+(.+)$/);
+    if (!item) list = null;
+    if (heading || item || !line.trim()) paragraph = null;
+    if (heading) {
+      const title = make("h3");
+      appendInline(title, heading[1]);
+      body.append(title);
+    } else if (item) {
+      const tag = item[1] ? "OL" : "UL";
+      if (list?.tagName !== tag) {
+        list = make(tag);
+        if (item[1]) list.start = Number(item[1]);
+        body.append(list);
+      }
+      const entry = make("li");
+      appendInline(entry, item[2]);
+      list.append(entry);
+    } else if (line.trim()) {
+      if (!paragraph) {
+        paragraph = make("p");
+        body.append(paragraph);
+      } else paragraph.append("\n");
+      appendInline(paragraph, line);
+    }
+  }
 }
 
 function renderMessage(message) {
@@ -166,17 +228,27 @@ function renderMessage(message) {
   const article = make("article", "message " + (assistant ? "assistant" : "user"));
   article.append(make("p", "message-label", assistant ? "Orion" : "You"));
   const body = make("div", "message-body");
-  const sections = assistant ? String(message.content).split(/(```[^\n]*\n[\s\S]*?```)/g) : [message.content];
-  for (const section of sections) {
-    if (assistant && section.startsWith("```") && section.endsWith("```") && section.includes("\n")) {
-      const pre = make("pre");
-      pre.append(make("code", "", section.slice(section.indexOf("\n") + 1, -3).trimEnd()));
-      body.append(pre);
-    } else {
-      body.append(document.createTextNode(section));
-    }
-  }
   article.append(body);
+  if (!assistant) {
+    body.textContent = message.content;
+    return article;
+  }
+  const sections = message.content.replaceAll("\r\n", "\n").split(/^```([^\n]*)\n([\s\S]*?)^```[ \t]*(?:\n|$)/gm);
+  for (let index = 0; index < sections.length; index += 3) {
+    appendProse(body, sections[index]);
+    if (index + 2 >= sections.length) continue;
+    const code = sections[index + 2].replace(/\n$/, "");
+    const block = make("div", "code-block");
+    const title = make("div", "code-title");
+    title.append(make("span", "", sections[index + 1].trim() || "Code"), copyButton("Copy code", code));
+    const pre = make("pre");
+    pre.append(make("code", "", code));
+    block.append(title, pre);
+    body.append(block);
+  }
+  const actions = make("div", "message-actions");
+  actions.append(copyButton("Copy reply", message.content));
+  article.append(actions);
   return article;
 }
 
@@ -190,6 +262,7 @@ function render(forceBottom = false) {
   renderedChat = chat;
   const messages = chat?.messages || [];
   $("welcome").hidden = Boolean(messages.length);
+  $("retryBtn").hidden = busy || !failures.has(current);
   $("messages").replaceChildren(...messages.map(renderMessage));
   viewport.scrollTop = forceBottom || changedChat || nearBottom ? viewport.scrollHeight : oldScroll;
   $("events").replaceChildren(...(chat?.events || []).map(({tool, args, result}) =>
@@ -227,7 +300,40 @@ document.querySelectorAll("[data-tab]").forEach(button => {
   };
 });
 
+async function refreshAccount() {
+  try {
+    const response = await fetch("/api/account", {cache: "no-store"});
+    if (!response.ok) throw new Error();
+    const account = await response.json();
+    $("githubSignIn").hidden = !account.enabled || Boolean(account.login);
+    $("githubSignOut").hidden = !account.login;
+    $("githubStatus").textContent = account.login ? "Signed in as @" + account.login :
+      account.enabled ? "Connect your GitHub account." : "GitHub sign-in requires server setup.";
+  } catch {
+    $("githubStatus").textContent = "Could not check GitHub sign-in.";
+  }
+}
+
+$("githubSignOut").onclick = async () => {
+  try {
+    const response = await fetch("/auth/logout", {method: "POST", headers: {"X-Orion-Action": "logout"}});
+    if (!response.ok) throw new Error();
+    await refreshAccount();
+  } catch {
+    $("githubStatus").textContent = "Could not sign out. Try again.";
+  }
+};
+
+const githubResult = new URL(location.href);
+if (githubResult.searchParams.has("github")) {
+  setStatus("notice", githubResult.searchParams.get("github") === "unavailable" ?
+    "GitHub sign-in requires server setup." : "GitHub sign-in failed. Try again in Settings.");
+  githubResult.searchParams.delete("github");
+  history.replaceState(null, "", githubResult);
+}
+
 function settings() {
+  refreshAccount();
   $("keyInput").value = key;
   $("workspaceName").value = load("name", "My workspace");
   $("settingsModal").showModal();
@@ -369,6 +475,19 @@ $("newFileForm").onsubmit = async event => {
   }
 };
 
+$("clearTerminal").onclick = () => {
+  $("terminalOutput").textContent = "";
+  $("command").focus();
+};
+$("codespaceName").value = load("codespace", "");
+$("codespaceForm").onsubmit = event => {
+  event.preventDefault();
+  const name = $("codespaceName").value.trim().toLowerCase();
+  if (!/^[a-z0-9][a-z0-9-]{0,99}$/.test(name)) return;
+  save("codespace", name);
+  window.open("https://" + name + ".github.dev", "_blank", "noopener,noreferrer");
+};
+
 $("terminalForm").onsubmit = async event => {
   event.preventDefault();
   const input = $("command");
@@ -379,21 +498,32 @@ $("terminalForm").onsubmit = async event => {
   const output = $("terminalOutput");
   let result;
   try {
-    const response = await work("run_command", {command});
-    result = response.stdout + (response.exit_code ? "\nExited with code " + response.exit_code : "");
+    if (command === "clear") output.textContent = "";
+    else if (command === "help") result = "ls   pwd   cat <file>   python -m py_compile <file>   clear";
+    else {
+      const response = await work("run_command", {command});
+      result = response.stdout + (response.exit_code ? "\nExited with code " + response.exit_code : "");
+    }
     if (input.value === command) input.value = "";
   } catch (error) {
     result = error.message;
   } finally {
-    output.textContent = (output.textContent + "\n\n$ " + command + "\n" + result).slice(-30000);
+    if (command !== "clear") output.textContent = (output.textContent + "\n\norion $ " + command + "\n" + result).slice(-30000);
     output.scrollTop = output.scrollHeight;
     button.disabled = false;
   }
 };
 
-$("composer").onsubmit = async event => {
+$("composer").onsubmit = event => {
   event.preventDefault();
-  const content = promptInput.value.trim();
+  sendMessage(promptInput.value.trim());
+};
+$("retryBtn").onclick = () => {
+  const failed = failures.get(current);
+  if (failed) sendMessage(failed.content, failed);
+};
+
+async function sendMessage(content, retry) {
   if (!content || busy) return;
   if (!key) {
     settings();
@@ -402,10 +532,13 @@ $("composer").onsubmit = async event => {
   const chat = activeChat() || startChat();
   const first = !chat.messages.length;
   if (first) chat.title = content.replace(/\s+/g, " ").slice(0, 60);
-  chat.messages.push({role: "user", content});
-  chat.events = [];
+  const profile = retry?.profile || $("profile").value;
+  const mode = retry?.mode || $("mode").value;
+  const message = {role: "user", content};
+  failures.delete(chat.id);
+  chat.messages.push(message);
   chat.status = "Working…";
-  promptInput.value = "";
+  if (!retry) promptInput.value = "";
   busy = true;
   toggleComposerTools(false);
   if (mobile.matches) promptInput.blur();
@@ -415,18 +548,18 @@ $("composer").onsubmit = async event => {
   render(true);
   try {
     const result = await api("/api/chat", {
-      api_key: key, profile: $("profile").value, mode: $("mode").value, messages: chat.messages
+      api_key: key, profile, mode, messages: chat.messages
     });
     chat.messages.push({role: "assistant", content: result.answer || "Task finished."});
     chat.events = result.events || [];
     chat.status = "Response complete";
     setStatus("notice");
-    await refreshFiles();
+    if (mode === "agent") await refreshFiles();
   } catch (error) {
     chat.messages.pop();
     chat.status = "Request failed";
-    if (activeChat() === chat && !promptInput.value) promptInput.value = content;
-    setStatus("notice", error.message);
+    failures.set(chat.id, {content, profile, mode});
+    if (activeChat() === chat) setStatus("notice", error.message);
   } finally {
     busy = false;
     updatePrompt();

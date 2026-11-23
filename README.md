@@ -26,3 +26,9 @@ No Groq key is needed in Render environment variables. To change the underlying 
 ## Security and limitations
 
 This is a personal-use MVP, **not** a production multi-tenant coding sandbox. Project files live in server RAM and disappear when Render restarts or sleeps. Export project ZIPs often; chat histories are stored in browser localStorage. Each browser generates a random workspace token, but there is no authentication, so treat this as a private prototype and do not store sensitive code. The API key is browser-local and transmitted to the server per request. The terminal supports only a strict allowlist (`ls`, `pwd`, `cat`, Python AST syntax check). It does **not** execute arbitrary commands or run user applications, because that would be unsafe on the public web server. Voice uses browser Web Speech APIs where available, not Groq realtime voice. A durable database, authentication, real isolated runner, and streaming responses are future upgrades.
+
+## GitHub sign-in and Codespaces
+
+Register a GitHub OAuth App for your Orion deployment. Set its authorization callback URL to your Orion URL plus `/auth/github/callback`. Add `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `GITHUB_CALLBACK_URL` (the exact callback URL), and `ORION_SESSION_SECRET` (a stable, randomly generated secret) in Render’s environment. Keep these values out of Git. Orion uses GitHub for account identity and keeps chats and credentials in the current browser.
+
+Under Workspace → Terminal, open an existing Codespace using its permanent name from [GitHub Codespaces](https://github.com/codespaces). The VM shell runs in GitHub’s browser editor. Orion’s terminal works with Orion’s virtual project files. Export the project ZIP to move files between environments.

@@ -1,12 +1,29 @@
 import os, json, re, ast, threading
+import base64
+import hashlib
+import secrets
+import time
+from urllib.parse import urlencode
 from io import BytesIO
 from zipfile import ZIP_DEFLATED, ZipFile
 from pathlib import PurePosixPath
-from flask import Flask, request, jsonify, send_file, send_from_directory
+from flask import Flask, request, jsonify, redirect, send_file, send_from_directory, session
 import requests
 
 app=Flask(__name__, static_folder=None)
 app.config['MAX_CONTENT_LENGTH']=1024*1024
+app.secret_key = os.environ.get("ORION_SESSION_SECRET")
+GITHUB_CLIENT_ID = os.environ.get("GITHUB_CLIENT_ID")
+GITHUB_CLIENT_SECRET = os.environ.get("GITHUB_CLIENT_SECRET")
+GITHUB_CALLBACK_URL = os.environ.get("GITHUB_CALLBACK_URL")
+GITHUB_ENABLED = bool(app.secret_key and GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET and GITHUB_CALLBACK_URL)
+app.config.update(
+    SESSION_COOKIE_NAME="orion_session",
+    SESSION_COOKIE_SAMESITE="Lax",
+    SESSION_COOKIE_SECURE=not (GITHUB_CALLBACK_URL or "").startswith(("http://localhost:", "http://127.0.0.1:")),
+    PERMANENT_SESSION_LIFETIME=86400,
+)
+
 WORKSPACES={}
 LOCK=threading.Lock()
 MAX_FILES=80
@@ -67,6 +84,78 @@ def index():return send_from_directory(app.root_path,'index.html')
 @app.get('/<any(orion.css,orion.js,orion.svg):asset>')
 def client_asset(asset):
     return send_from_directory(app.root_path, asset)
+
+@app.get("/api/account")
+def account():
+    return jsonify(enabled=GITHUB_ENABLED, login=session.get("github_login"))
+
+
+@app.get("/auth/github")
+def github_login():
+    if not GITHUB_ENABLED:
+        return redirect("/?github=unavailable")
+    state = secrets.token_urlsafe(32)
+    verifier = secrets.token_urlsafe(48)
+    challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
+    session["github_flow"] = {"state": state, "verifier": verifier, "issued": time.time()}
+    query = urlencode({
+        "client_id": GITHUB_CLIENT_ID,
+        "redirect_uri": GITHUB_CALLBACK_URL,
+        "state": state,
+        "code_challenge": challenge,
+        "code_challenge_method": "S256",
+    })
+    return redirect("https://github.com/login/oauth/authorize?" + query)
+
+
+@app.get("/auth/github/callback")
+def github_callback():
+    if not GITHUB_ENABLED:
+        return redirect("/?github=unavailable")
+    flow = session.pop("github_flow", None)
+    code = request.args.get("code")
+    state = request.args.get("state", "")
+    if not flow or not code or time.time() - flow["issued"] > 600:
+        return redirect("/?github=failed")
+    if not state.isascii() or not secrets.compare_digest(state, flow["state"]):
+        return redirect("/?github=failed")
+    try:
+        response = requests.post(
+            "https://github.com/login/oauth/access_token",
+            headers={"Accept": "application/json"},
+            data={"client_id": GITHUB_CLIENT_ID, "client_secret": GITHUB_CLIENT_SECRET,
+                  "code": code, "redirect_uri": GITHUB_CALLBACK_URL, "code_verifier": flow["verifier"]},
+            timeout=12,
+            allow_redirects=False,
+        )
+        response.raise_for_status()
+        access_token = response.json()["access_token"]
+        profile = requests.get(
+            "https://api.github.com/user",
+            headers={"Authorization": "Bearer " + access_token, "Accept": "application/vnd.github+json"},
+            timeout=12,
+            allow_redirects=False,
+        )
+        profile.raise_for_status()
+        login = profile.json()["login"]
+        if not isinstance(login, str) or not re.fullmatch(r"[A-Za-z0-9-]{1,39}", login):
+            return redirect("/?github=failed")
+    except (requests.RequestException, ValueError, KeyError, TypeError):
+        return redirect("/?github=failed")
+    session.clear()
+    session.permanent = True
+    session["github_login"] = login
+    return redirect("/")
+
+
+@app.post("/auth/logout")
+def github_logout():
+    if request.headers.get("X-Orion-Action") != "logout":
+        return jsonify(error="Invalid logout request"), 400
+    if GITHUB_ENABLED:
+        session.clear()
+    return jsonify(ok=True)
+
 
 @app.get('/health')
 def health():return jsonify(status='ok')

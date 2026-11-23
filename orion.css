@@ -175,3 +175,38 @@ label { display: block; margin: 12px 0 4px; font-weight: 650; font-size: .88rem;
   .keyboard-open .welcome { justify-content: flex-start; }
   .keyboard-open .composer-area { padding-bottom: 6px; }
 }
+
+/* Keep the main conversation visually quiet. */
+:root { --paper: #fbf8f2; --side: #f2eee6; --card: #fffdf8; --line: #e4dacd; }
+main { background: var(--paper); }
+.top { border-bottom-color: transparent; }
+.welcome h1 { font-size: clamp(2.35rem, 5vw, 4.2rem); line-height: 1.06; }
+.welcome .orbit { width: 70px; margin-bottom: 14px; }
+.suggestions { display: flex; justify-content: center; flex-wrap: wrap; margin-top: 18px; }
+.suggestions button { border-radius: 22px; padding-inline: 14px; background: transparent; }
+.composer { box-shadow: 0 3px 14px #673a170a; }
+#historySearch { margin-bottom: 6px; background: transparent; }
+.message-actions { display: flex; align-items: center; margin-top: 4px; }
+.message-actions button { min-height: 44px; color: var(--muted); padding: 0 8px; border-radius: 8px; }
+.message-actions button:hover { background: var(--wash); }
+.message-body p, .message-body ul, .message-body ol { margin: 0 0 .75em; }
+.message-body ul, .message-body ol { padding-left: 1.4em; }
+.message-body h3, .message-body h4 { margin: .85em 0 .35em; }
+.message-body code:not(pre code) { background: var(--side); padding: 2px 4px; border-radius: 4px; }
+.code-title { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: #dfd0bf; font-size: .8rem; }
+.code-title button { color: inherit; min-height: 44px; }
+.code-block { background: #242321; padding: 0 12px 6px; border-radius: 12px; margin-block: 10px; }
+.code-block pre { margin: 0; padding: 0 0 8px; background: transparent; }
+#retryBtn { margin-bottom: 6px; }
+.shell { border: 1px solid #3c3935; border-radius: 12px; overflow: hidden; background: #1e1d1b; color: #f3ece3; font-family: ui-monospace, Menlo, monospace; }
+.shell-header { display: flex; justify-content: space-between; align-items: center; gap: 4px; padding-left: 10px; background: #2a2825; color: #e0d6c9; font-size: .72rem; }
+.shell button { color: inherit; min-height: 44px; padding-inline: 10px; }
+.shell #terminalOutput { background: transparent; margin: 0; min-height: 140px; font-size: .8rem; color: #f3ece3; }
+#terminalForm { display: flex; align-items: center; padding-left: 9px; border-top: 1px solid #3c3935; }
+#terminalForm label { margin: 0; white-space: nowrap; color: #b3daa9; }
+#terminalForm input { background: transparent; color: inherit; border: 0; min-width: 0; padding-inline: 7px; }
+#terminalForm button { margin: 0; }
+.codespaces, .account { margin-top: 16px; }
+.codespaces a, .account a { color: var(--accent-dark); display: inline-flex; align-items: center; min-height: 44px; }
+.codespaces form button { margin-top: 8px; }
+.account { margin: 0 0 16px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }

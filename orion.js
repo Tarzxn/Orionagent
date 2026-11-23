@@ -1,10 +1,37 @@
 "use strict";
 
 const $ = id => document.getElementById(id);
-const save = (name, value) => localStorage.setItem("orion_" + name, JSON.stringify(value));
+async function openOrion() {
+  const url = new URL(location.href);
+  const outcome = url.searchParams.get("github");
+  if (outcome) {
+    url.searchParams.delete("github");
+    history.replaceState(null, "", url);
+  }
+  try {
+    const response = await fetch("/api/account", {cache: "no-store"});
+    if (!response.ok) throw new Error();
+    const account = await response.json();
+    if (account.login && account.user_id) {
+      startWorkspace(account.user_id, outcome === "connected");
+      return;
+    }
+    if (!account.enabled) {
+      $("entryStatus").textContent = "GitHub sign-in hasn’t been configured for this deployment.";
+    } else if (outcome === "failed") {
+      $("entryStatus").textContent = "Sign-in didn’t finish. Try again.";
+    }
+  } catch {
+    $("entryStatus").textContent = "Could not check your session. Refresh to try again.";
+  }
+}
+
+function startWorkspace(userId, justConnected) {
+const storagePrefix = "orion_account_" + userId + "_";
+const save = (name, value) => localStorage.setItem(storagePrefix + name, JSON.stringify(value));
 function load(name, fallback) {
   try {
-    return JSON.parse(localStorage.getItem("orion_" + name)) ?? fallback;
+    return JSON.parse(localStorage.getItem(storagePrefix + name)) ?? fallback;
   } catch {
     return fallback;
   }
@@ -314,6 +341,7 @@ async function refreshAccount() {
     const response = await fetch("/api/account", {cache: "no-store"});
     if (!response.ok) throw new Error();
     const account = await response.json();
+    if (!account.login) { location.replace("/"); return; }
     $("codespaceBackup").hidden = !account.storage || !account.login;
     $("githubSignIn").hidden = !account.enabled || Boolean(account.login);
     $("githubSignOut").hidden = !account.login;
@@ -328,19 +356,11 @@ $("githubSignOut").onclick = async () => {
   try {
     const response = await fetch("/auth/logout", {method: "POST", headers: {"X-Orion-Action": "logout"}});
     if (!response.ok) throw new Error();
-    await refreshAccount();
+    location.replace("/");
   } catch {
     $("githubStatus").textContent = "Could not sign out. Try again.";
   }
 };
-
-const githubResult = new URL(location.href);
-if (githubResult.searchParams.has("github")) {
-  setStatus("notice", githubResult.searchParams.get("github") === "unavailable" ?
-    "GitHub sign-in requires server setup." : "GitHub sign-in failed. Try again in Settings.");
-  githubResult.searchParams.delete("github");
-  history.replaceState(null, "", githubResult);
-}
 
 function settings() {
   refreshAccount();
@@ -730,5 +750,20 @@ $("exportBtn").onclick = async () => {
   }
 };
 
+$("entryScreen").hidden = true;
+$("app").hidden = false;
 render();
 updatePrompt();
+
+if (justConnected) {
+  toggleWorkspaceIfClosed();
+  document.querySelector('[data-tab="terminal"]').click();
+  $("loadCodespaces").click();
+}
+
+function toggleWorkspaceIfClosed() {
+  if (mobile.matches || !workspaceOpen) toggleWorkspace();
+}
+}
+
+openOrion();

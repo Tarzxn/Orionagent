@@ -37,6 +37,7 @@ SYSTEM='''You are Orion, a careful coding assistant. Quill is concise and fast; 
 
 def get_space(token):
     if not isinstance(token,str) or not re.fullmatch(r'[a-f0-9]{32}',token): raise ValueError('Invalid workspace token')
+    token = (session["github_uid"], token)
     with LOCK:
         if token not in WORKSPACES:
             if len(WORKSPACES)>200: WORKSPACES.pop(next(iter(WORKSPACES)))
@@ -90,9 +91,27 @@ def index():return send_from_directory(app.root_path,'index.html')
 def client_asset(asset):
     return send_from_directory(app.root_path, asset)
 
+def signed_in():
+    if not GITHUB_ENABLED or not session.get("github_uid"):
+        return False
+    with LOCK:
+        entry = CODESPACE_TOKENS.get(session.get("github_sid"))
+    return bool(entry and entry[1] > time.time())
+
+
+@app.before_request
+def require_account():
+    if request.path.startswith("/api/") and request.path != "/api/account" and not signed_in():
+        return jsonify(error="Sign in with GitHub to continue."), 401
+
+
 @app.get("/api/account")
 def account():
-    return jsonify(enabled=GITHUB_ENABLED, login=session.get("github_login"), storage=bool(STATE_DB))
+    authenticated = signed_in()
+    response = jsonify(enabled=GITHUB_ENABLED, login=session.get("github_login") if authenticated else None,
+                       user_id=session.get("github_uid") if authenticated else None, storage=bool(STATE_DB))
+    response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 @app.get("/auth/github")
@@ -166,7 +185,7 @@ def github_callback():
     session["github_uid"] = user_id
     session.permanent = True
     session["github_login"] = login
-    return redirect("/")
+    return redirect("/?github=connected")
 
 
 @app.post("/auth/logout")

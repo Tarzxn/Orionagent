@@ -29,6 +29,10 @@ This is a personal-use MVP, **not** a production multi-tenant coding sandbox. Pr
 
 ## GitHub sign-in and Codespaces
 
+Orion opens on a welcome screen. **Continue with GitHub** signs you in before chat opens. After sign-in, Orion opens the Codespaces panel and lists your VMs. You can close it to start chatting. If the welcome screen says sign-in needs configuration, check the four environment variables below and redeploy.
+
+Browser history and Groq settings are scoped by GitHub account in this version. To bring history over from an earlier build, export an Orion backup from that build, then import it under Settings after signing in. Re-enter your Groq key separately.
+
 Register a GitHub OAuth App for your Orion deployment. Set its authorization callback URL to your Orion URL plus `/auth/github/callback`. Add `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `GITHUB_CALLBACK_URL` (the exact callback URL), and `ORION_SESSION_SECRET` (a stable, randomly generated secret) in Render’s environment. Keep these values out of Git. Orion uses GitHub for account identity and keeps chats and credentials in the current browser.
 
 Under Workspace → Terminal, open an existing Codespace using its permanent name from [GitHub Codespaces](https://github.com/codespaces). The VM shell runs in GitHub’s browser editor. Orion’s terminal works with Orion’s virtual project files. Export the project ZIP to move files between environments.

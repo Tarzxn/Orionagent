@@ -60,13 +60,15 @@ Orion loads Ray's original stylesheet with a compatibility layer for Orion's mar
 ## FaceMesh Live (`/facemesh/`)
 
 Real-time 478-point face mesh from the device camera, using MediaPipe Face Landmarker v1.5.0 (vendored in `facemesh/vendor`).
-Open `https://orionagent.onrender.com/facemesh/` in Safari or Chrome, tap **Start camera** and allow access.
+Open `https://orionagent-7yl5.onrender.com/facemesh/` in Safari or Chrome, tap **Start camera** and allow access.
 Works on iPad and iPhone (HTTPS is required for the camera). On phones the camera fills the screen, with a quick bar (Start, Flip, Recognise, Snap, Settings) and a pull-up settings sheet. Snapshots open the share sheet, where Save Image puts them in Photos. In Safari, Share > Add to Home Screen runs it full-screen like an app. All processing happens in the browser, and no video is sent to the server.
 The face model (~3.6 MB) is fetched from Google's MediaPipe model storage on first load.
 
-**Recognition (optional):** face-api.js v1.7.15 (MIT, vendored in `facemesh/vendor/face-api`) gives each face a 128-number descriptor,
-and it's compared against people enrolled on that device. MediaPipe adds a blink check before enrolling or naming anyone, and
-only frontal samples are captured. People can only be enrolled live on camera, with a consent tick. Data is saved in the
-browser's localStorage only and can be deleted from the panel. A match is shown as "Likely: Name" with its distance, never as certain.
-The default threshold of 0.45 comes from a self-test on the library's demo photos: different people scored at least 0.50, and
-the same face after flip, darken, rotate or shrink scored at most 0.41.
+**Recognition (optional):** face-api.js v1.7.15 (MIT, vendored in `facemesh/vendor/face-api`) runs in a Web Worker
+(`facemesh/recog-worker.js`), so the camera and mesh never freeze while it works. It gives each face a 128-number descriptor,
+and it's compared against people enrolled on that device. MediaPipe adds a blink check before enrolling or naming anyone,
+and only frontal samples are captured. People can only be enrolled live on camera, with a consent tick. Data is saved in
+the browser's localStorage only and can be deleted from the panel. A match is shown as "Likely: Name" with its distance,
+never as certain. If two enrolled people are within 0.05 of each other, it shows "Unsure". The default threshold is 0.40.
+In a self-test on the library's demo photos through the worker, using 640 px frames, the same face after flip, darken,
+rotate or shrink scored at most 0.41, and different people scored at least 0.42.

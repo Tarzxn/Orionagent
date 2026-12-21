@@ -68,3 +68,17 @@ button.wide { width: 100%; margin-top: 8px; }
   main { grid-template-columns: 1fr; height: auto; }
   .stage { aspect-ratio: 3 / 4; }
 }
+
+/* Recognition panel */
+input[type=range] { width: 100%; accent-color: var(--accent); }
+input[type=text] { width: 100%; background: var(--bg); color: var(--text); border: 1px solid var(--line);
+  border-radius: 6px; padding: 8px; font: inherit; margin-top: 6px; }
+.note { margin: 4px 0; font-size: 12px; color: var(--muted); }
+.muted { color: var(--muted); font-variant-numeric: tabular-nums; }
+.status { margin: 8px 0; padding: 8px; border-radius: 6px; background: var(--bg); font-size: 13px; min-height: 18px; }
+label.consent { font-size: 12px; color: var(--muted); align-items: flex-start; }
+#peopleList { list-style: none; margin: 8px 0 0; padding: 0; }
+#peopleList li { display: flex; justify-content: space-between; align-items: center; padding: 6px 0;
+  border-top: 1px solid var(--line); }
+#peopleList li button { padding: 4px 10px; font-size: 12px; }
+#peopleCount { text-transform: none; letter-spacing: 0; }

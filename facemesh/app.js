@@ -1,6 +1,7 @@
 // FaceMesh Live - real-time 478-point face mesh using MediaPipe Face Landmarker.
 // Library + WASM are vendored in ./vendor so nothing loads from a CDN.
 import { FaceLandmarker, FilesetResolver } from "./vendor/vision_bundle.mjs";
+import * as recog from "./recog.js";
 
 const LOCAL_MODEL = "models/face_landmarker.task";
 const REMOTE_MODEL = "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task";
@@ -136,18 +137,26 @@ function render(res) {
       for (const p of lm) ctx.fillRect(p.x * w - s, p.y * h - s, 2 * s, 2 * s);
     }
   }
+  const poses = (res.facialTransformationMatrixes || []).map(poseOf);
+  const status = recog.onFrame(video, res, poses, performance.now());
+  if (status) $("recStatus").textContent = status;
+  recog.draw(ctx, w, h, opt.mirror.checked);
   $("faces").textContent = `${res.faceLandmarks.length} face${res.faceLandmarks.length === 1 ? "" : "s"}`;
   updatePose(res.facialTransformationMatrixes?.[0]);
   updateBlend(res.faceBlendshapes?.[0]);
 }
 
+function poseOf(m) {
+  const d = m.data, k = 180 / Math.PI; // column-major 4x4
+  return { pitch: Math.atan2(d[6], d[10]) * k,
+           yaw: Math.asin(Math.max(-1, Math.min(1, -d[2]))) * k,
+           roll: Math.atan2(d[1], d[0]) * k };
+}
+
 function updatePose(m) {
   if (!m) { ["yaw", "pitch", "roll"].forEach(k => $(k).textContent = "–"); return; }
-  const d = m.data; // column-major 4x4
-  const deg = (r) => `${(r * 180 / Math.PI).toFixed(0)}°`;
-  $("pitch").textContent = deg(Math.atan2(d[6], d[10]));
-  $("yaw").textContent = deg(Math.asin(Math.max(-1, Math.min(1, -d[2]))));
-  $("roll").textContent = deg(Math.atan2(d[1], d[0]));
+  const p = poseOf(m);
+  for (const k of ["yaw", "pitch", "roll"]) $(k).textContent = `${p[k].toFixed(0)}°`;
 }
 
 function updateBlend(b) {
@@ -207,3 +216,38 @@ $("flipBtn").onclick = () => {
 };
 applyView();
 listCameras().catch(() => {});
+
+// ---- Recognition panel ----
+const recMsg = (t) => { $("recStatus").textContent = t; };
+function renderPeople() {
+  const list = $("peopleList"); list.innerHTML = "";
+  for (const p of recog.people()) {
+    const li = document.createElement("li");
+    const name = document.createElement("span"); name.textContent = p.name;   // textContent: no HTML injection
+    const del = document.createElement("button"); del.textContent = "Delete";
+    del.onclick = () => { recog.removePerson(p.id); renderPeople(); };
+    li.append(name, del); list.append(li);
+  }
+  $("clearPeople").disabled = !recog.people().length;
+  $("peopleCount").textContent = recog.people().length ? `(${recog.people().length})` : "";
+}
+renderPeople();
+recog.onEnrolledCallback((n) => { recMsg(`Enrolled ${n}. Stored only on this device.`); renderPeople(); $("enrolName").value = ""; $("enrolConsent").checked = false; });
+
+$("optRecog").onchange = async (ev) => {
+  if (ev.target.checked && !(await recog.ensureModels(recMsg))) { ev.target.checked = false; return; }
+  recog.setEnabled(ev.target.checked);
+  if (!ev.target.checked) recMsg("Off");
+};
+$("thresh").oninput = (ev) => { recog.setThreshold(+ev.target.value); $("threshVal").textContent = (+ev.target.value).toFixed(2); };
+$("enrolBtn").onclick = async () => {
+  const name = $("enrolName").value.trim().slice(0, 40);
+  if (!running) return recMsg("Start the camera first.");
+  if (!name) return recMsg("Enter a name first.");
+  if (!$("enrolConsent").checked) return recMsg("Tick the consent box. Only enrol people who are present and agree.");
+  if (!(await recog.ensureModels(recMsg))) return;
+  recog.startEnrol(name);
+};
+$("clearPeople").onclick = () => {
+  if (confirm("Delete everyone enrolled on this device? This can't be undone.")) { recog.removeAll(); renderPeople(); recMsg("Deleted all enrolled people."); }
+};

@@ -54,6 +54,21 @@
       <div id="blend"></div>
     </div>
 
+    <div class="group">
+      <h3>Recognition <span id="peopleCount"></span></h3>
+      <label><input type="checkbox" id="optRecog"> Recognise enrolled people</label>
+      <label class="row">Strictness <span class="muted" id="threshVal">0.45</span></label>
+      <input type="range" id="thresh" min="0.35" max="0.55" step="0.01" value="0.45">
+      <p class="note">Lower = stricter. A match is "likely", never certain.</p>
+      <p class="status" id="recStatus">Off</p>
+      <input type="text" id="enrolName" placeholder="Name to enrol" maxlength="40" autocomplete="off">
+      <label class="consent"><input type="checkbox" id="enrolConsent"> This person is here and agrees to be enrolled</label>
+      <button id="enrolBtn" class="wide">Enrol (blink, then look at camera)</button>
+      <ul id="peopleList"></ul>
+      <button id="clearPeople" class="wide">Delete everyone</button>
+      <p class="note">Face data stays in this browser on this device. Nothing is uploaded.</p>
+    </div>
+
     <div class="group buttons">
       <button id="snapBtn" disabled>Snapshot</button>
       <button id="stopBtn" disabled>Stop</button>

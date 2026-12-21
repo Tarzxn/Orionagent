@@ -61,7 +61,7 @@ Orion loads Ray's original stylesheet with a compatibility layer for Orion's mar
 
 Real-time 478-point face mesh from the device camera, using MediaPipe Face Landmarker v1.5.0 (vendored in `facemesh/vendor`).
 Open `https://orionagent.onrender.com/facemesh/` in Safari or Chrome, tap **Start camera** and allow access.
-Works on iPad and phones (HTTPS is required for the camera). All processing happens in the browser, and no video is sent to the server.
+Works on iPad and iPhone (HTTPS is required for the camera). On phones the camera fills the screen, with a quick bar (Start, Flip, Recognise, Snap, Settings) and a pull-up settings sheet. Snapshots open the share sheet, where Save Image puts them in Photos. In Safari, Share > Add to Home Screen runs it full-screen like an app. All processing happens in the browser, and no video is sent to the server.
 The face model (~3.6 MB) is fetched from Google's MediaPipe model storage on first load.
 
 **Recognition (optional):** face-api.js v1.7.15 (MIT, vendored in `facemesh/vendor/face-api`) gives each face a 128-number descriptor,

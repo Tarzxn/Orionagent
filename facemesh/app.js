@@ -14,6 +14,11 @@ const opt = {
 };
 
 let landmarker = null, stream = null, running = false, lastVideoTime = -1;
+// Phones/tablets: lighter camera + recognition settings to keep frame rate up and heat down.
+const UA = navigator.userAgent;
+const IS_MOBILE = /iPhone|iPad|iPod|Android/.test(UA) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(UA));
+const phoneQuery = matchMedia("(max-width: 760px)");
+if (IS_MOBILE) recog.setPerformance({ inputSize: 224, intervalMs: 600 });
 let facing = "user"; // "user" = front camera, "environment" = back camera (iPad/phone)
 let frames = 0, fpsT0 = performance.now();
 
@@ -68,7 +73,7 @@ async function start() {
     setStatus("Waiting for camera permission…");
     const deviceId = $("camSelect").value;
     stream = await navigator.mediaDevices.getUserMedia({
-      video: { width: { ideal: 1280 }, height: { ideal: 720 },
+      video: { width: { ideal: IS_MOBILE ? 640 : 1280 }, height: { ideal: IS_MOBILE ? 480 : 720 },
                ...(deviceId && deviceId.length > 20 ? { deviceId: { exact: deviceId } } : { facingMode: facing }) },
       audio: false,
     });
@@ -80,6 +85,7 @@ async function start() {
     $("snapBtn").disabled = $("stopBtn").disabled = false;
     $("recDot").classList.add("on");
     running = true; lastVideoTime = -1;
+    syncQuick();
     requestAnimationFrame(loop);
   } catch (e) {
     console.error(e);
@@ -90,6 +96,7 @@ async function start() {
               ? "Couldn't load the face model. Connect to the internet once (or run server.py online) so it can be downloaded."
             : "Couldn't start: " + (e.message || e));
     $("startBtn").disabled = false;
+    syncQuick();
   }
 }
 
@@ -103,6 +110,7 @@ function stop() {
   $("snapBtn").disabled = $("stopBtn").disabled = true;
   $("recDot").classList.remove("on");
   $("fps").textContent = "– fps"; $("faces").textContent = "0 faces";
+  syncQuick();
 }
 
 function drawConnections(lm, conns, color, width) {
@@ -139,7 +147,7 @@ function render(res) {
   }
   const poses = (res.facialTransformationMatrixes || []).map(poseOf);
   const status = recog.onFrame(video, res, poses, performance.now());
-  if (status) $("recStatus").textContent = status;
+  if (status) { $("recStatus").textContent = status; showChip(status, 1200); }
   recog.draw(ctx, w, h, opt.mirror.checked);
   $("faces").textContent = `${res.faceLandmarks.length} face${res.faceLandmarks.length === 1 ? "" : "s"}`;
   updatePose(res.facialTransformationMatrixes?.[0]);
@@ -191,9 +199,18 @@ function snapshot() {
   if (opt.mirror.checked) { o.translate(out.width, 0); o.scale(-1, 1); }
   if (opt.showVideo.checked) o.drawImage(video, 0, 0);
   o.drawImage(canvas, 0, 0);
-  const a = document.createElement("a");
-  a.download = `facemesh-${new Date().toISOString().replace(/[:.]/g, "-")}.png`;
-  a.href = out.toDataURL("image/png"); a.click();
+  const name = `facemesh-${new Date().toISOString().replace(/[:.]/g, "-")}.png`;
+  out.toBlob(async (blob) => {
+    // iPhone/iPad: the share sheet offers "Save Image" straight to Photos.
+    const file = new File([blob], name, { type: "image/png" });
+    if (IS_MOBILE && navigator.canShare?.({ files: [file] })) {
+      try { await navigator.share({ files: [file] }); return; }
+      catch (e) { if (e.name === "AbortError") return; }
+    }
+    const a = document.createElement("a");
+    a.download = name; a.href = URL.createObjectURL(blob); a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  }, "image/png");
 }
 
 function applyView() {
@@ -217,8 +234,36 @@ $("flipBtn").onclick = () => {
 applyView();
 listCameras().catch(() => {});
 
+// ---- Phone layout: quick bar over the camera + pull-up settings sheet ----
+const sheet = document.querySelector(".panel");
+const openSheet = (on) => { sheet.classList.toggle("open", on); $("backdrop").classList.toggle("show", on); };
+$("qMore").onclick = () => openSheet(!sheet.classList.contains("open"));
+$("sheetClose").onclick = $("backdrop").onclick = () => openSheet(false);
+$("qStart").onclick = () => (running ? stop() : start());
+$("qFlip").onclick = () => $("flipBtn").click();
+$("qSnap").onclick = () => running && snapshot();
+$("qRecog").onclick = () => { opt.recog.checked = !opt.recog.checked; opt.recog.dispatchEvent(new Event("change")); };
+function syncQuick() {
+  $("qStart").textContent = running ? "Stop" : "Start";
+  $("qStart").classList.toggle("primary", !running);
+  $("qSnap").disabled = !running;
+  $("qRecog").classList.toggle("on", opt.recog.checked);
+}
+phoneQuery.addEventListener?.("change", () => openSheet(false));
+
+let chipTimer = 0;
+function showChip(text, ms) {
+  const c = $("chip"); c.textContent = text; c.classList.add("show");
+  clearTimeout(chipTimer); chipTimer = setTimeout(() => c.classList.remove("show"), ms);
+}
+
+// iOS pauses the camera when you switch apps; resume when the page comes back.
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && running && video.paused) video.play().catch(() => {});
+});
+
 // ---- Recognition panel ----
-const recMsg = (t) => { $("recStatus").textContent = t; };
+const recMsg = (t) => { $("recStatus").textContent = t; if (t !== "Off") showChip(t, 3500); };
 function renderPeople() {
   const list = $("peopleList"); list.innerHTML = "";
   for (const p of recog.people()) {
@@ -234,10 +279,13 @@ function renderPeople() {
 renderPeople();
 recog.onEnrolledCallback((n) => { recMsg(`Enrolled ${n}. Stored only on this device.`); renderPeople(); $("enrolName").value = ""; $("enrolConsent").checked = false; });
 
-$("optRecog").onchange = async (ev) => {
-  if (ev.target.checked && !(await recog.ensureModels(recMsg))) { ev.target.checked = false; return; }
+opt.recog = $("optRecog");
+opt.recog.onchange = async (ev) => {
+  syncQuick();
+  if (ev.target.checked && !(await recog.ensureModels(recMsg))) { ev.target.checked = false; syncQuick(); return; }
   recog.setEnabled(ev.target.checked);
   if (!ev.target.checked) recMsg("Off");
+  syncQuick();
 };
 $("thresh").oninput = (ev) => { recog.setThreshold(+ev.target.value); $("threshVal").textContent = (+ev.target.value).toFixed(2); };
 $("enrolBtn").onclick = async () => {
@@ -247,6 +295,8 @@ $("enrolBtn").onclick = async () => {
   if (!$("enrolConsent").checked) return recMsg("Tick the consent box. Only enrol people who are present and agree.");
   if (!(await recog.ensureModels(recMsg))) return;
   recog.startEnrol(name);
+  $("enrolName").blur(); openSheet(false);   // phone: get the sheet out of the way so they can see the camera
+  showChip("Blink once to confirm this is a live person…", 3000);
 };
 $("clearPeople").onclick = () => {
   if (confirm("Delete everyone enrolled on this device? This can't be undone.")) { recog.removeAll(); renderPeople(); recMsg("Deleted all enrolled people."); }

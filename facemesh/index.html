@@ -2,7 +2,13 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0d0f12">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="FaceMesh">
+<link rel="apple-touch-icon" href="icon-180.png">
 <title>FaceMesh Live</title>
 <link rel="stylesheet" href="style.css">
 </head>
@@ -20,9 +26,19 @@
       <p id="status">Camera is off</p>
       <button id="startBtn" class="primary">Start camera</button>
     </div>
+    <div class="chip" id="chip" aria-live="polite"></div>
+    <nav class="quickbar" aria-label="Quick controls">
+      <button id="qStart" class="primary">Start</button>
+      <button id="qFlip" aria-label="Flip camera">Flip</button>
+      <button id="qRecog" aria-label="Toggle recognition">Recognise</button>
+      <button id="qSnap" aria-label="Snapshot" disabled>Snap</button>
+      <button id="qMore" aria-label="Settings">Settings</button>
+    </nav>
   </section>
 
+  <div class="backdrop" id="backdrop"></div>
   <aside class="panel">
+    <div class="sheet-head"><span class="grabber"></span><button id="sheetClose">Done</button></div>
     <div class="group">
       <h3>Mesh</h3>
       <label><input type="checkbox" id="optMesh" checked> Tessellation</label>

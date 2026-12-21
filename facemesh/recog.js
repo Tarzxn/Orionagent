@@ -8,7 +8,8 @@ const MODEL_URL = "./vendor/face-api/model";
 const STORE_KEY = "facemesh.people.v1";
 const SAMPLES = 5;               // descriptors captured per enrolment
 const LIVE_WINDOW_MS = 10000;    // a blink within this window counts as "live"
-const RECOG_INTERVAL_MS = 350;
+let RECOG_INTERVAL_MS = 350;
+let INPUT_SIZE = 320;
 
 const state = {
   ready: false, loading: false, enabled: false, busy: false, lastRun: 0,
@@ -45,6 +46,12 @@ export async function ensureModels(setMsg) {
     console.error(e); setMsg?.("Couldn't load recognition models: " + (e.message || e));
   } finally { state.loading = false; }
   return state.ready;
+}
+
+/** Lighter settings for phones: smaller detector input, fewer runs per second. */
+export function setPerformance({ inputSize, intervalMs }) {
+  if (inputSize) INPUT_SIZE = inputSize;
+  if (intervalMs) RECOG_INTERVAL_MS = intervalMs;
 }
 
 export const setEnabled = (on) => { state.enabled = on; if (!on) state.results = []; };
@@ -134,7 +141,7 @@ export function onFrame(video, res, poses, now) {
 async function run(video, res, capture) {
   const W = video.videoWidth, H = video.videoHeight;
   const dets = await faceapi
-    .detectAllFaces(video, new faceapi.TinyFaceDetectorOptions({ inputSize: 320, scoreThreshold: 0.5 }))
+    .detectAllFaces(video, new faceapi.TinyFaceDetectorOptions({ inputSize: INPUT_SIZE, scoreThreshold: 0.5 }))
     .withFaceLandmarks().withFaceDescriptors();
   const now = performance.now();
 

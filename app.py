@@ -158,6 +158,19 @@ def index():return send_from_directory(app.root_path,'index.html')
 def client_asset(asset):
     return send_from_directory(app.root_path, asset)
 
+# FaceMesh Live: standalone camera face-mesh page (all processing in the browser).
+import mimetypes
+for _ext, _type in ((".wasm", "application/wasm"), (".mjs", "text/javascript"), (".js", "text/javascript")):
+    mimetypes.add_type(_type, _ext)
+FACEMESH_DIR = os.path.join(app.root_path, 'facemesh')
+@app.get('/facemesh')
+def facemesh_root():
+    return redirect('/facemesh/')
+@app.get('/facemesh/', defaults={'path': 'index.html'})
+@app.get('/facemesh/<path:path>')
+def facemesh(path):
+    return send_from_directory(FACEMESH_DIR, path)
+
 def signed_in():
     if not GITHUB_ENABLED or not session.get("github_uid"):
         return False

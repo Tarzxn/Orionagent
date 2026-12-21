@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FaceMesh Live</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <div class="brand"><span class="rec" id="recDot"></span>FaceMesh Live</div>
+  <div class="stats"><span id="fps">– fps</span><span id="faces">0 faces</span></div>
+</header>
+
+<main>
+  <section class="stage" id="stage">
+    <video id="video" playsinline muted></video>
+    <canvas id="overlay"></canvas>
+    <div class="placeholder" id="placeholder">
+      <p id="status">Camera is off</p>
+      <button id="startBtn" class="primary">Start camera</button>
+    </div>
+  </section>
+
+  <aside class="panel">
+    <div class="group">
+      <h3>Mesh</h3>
+      <label><input type="checkbox" id="optMesh" checked> Tessellation</label>
+      <label><input type="checkbox" id="optContours" checked> Contours</label>
+      <label><input type="checkbox" id="optIris" checked> Irises</label>
+      <label><input type="checkbox" id="optPoints"> Landmark points</label>
+      <label><input type="checkbox" id="optVideo" checked> Show camera</label>
+      <label><input type="checkbox" id="optMirror" checked> Mirror</label>
+    </div>
+
+    <div class="group">
+      <h3>Camera</h3>
+      <select id="camSelect"><option value="">Default camera</option></select>
+      <button id="flipBtn" class="wide">Flip front / back</button>
+      <label class="row">Max faces
+        <input type="number" id="optFaces" min="1" max="4" value="1">
+      </label>
+    </div>
+
+    <div class="group">
+      <h3>Head pose</h3>
+      <div class="pose"><span>Yaw</span><b id="yaw">–</b></div>
+      <div class="pose"><span>Pitch</span><b id="pitch">–</b></div>
+      <div class="pose"><span>Roll</span><b id="roll">–</b></div>
+    </div>
+
+    <div class="group">
+      <h3>Expressions</h3>
+      <div id="blend"></div>
+    </div>
+
+    <div class="group buttons">
+      <button id="snapBtn" disabled>Snapshot</button>
+      <button id="stopBtn" disabled>Stop</button>
+    </div>
+  </aside>
+</main>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>

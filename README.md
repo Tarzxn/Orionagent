@@ -56,3 +56,10 @@ Use **Workspace → Files → Import file** to bring in a local text file. Choos
 Orion loads Ray's original stylesheet with a compatibility layer for Orion's markup. The theme switch is available on the welcome screen and in the conversation sidebar. Use **Files → Import files** to add a batch of text files, then filter the file list by path. A duplicate or invalid file cancels the whole import.
 
 **Workspace → Agent → Undo last agent edit** restores the files touched in the last applied agent run. It refuses to overwrite subsequent changes to those files. Undo is session workspace state and is cleared when a backup is restored or the workspace is lost.
+
+## FaceMesh Live (`/facemesh/`)
+
+Real-time 478-point face mesh from the device camera, using MediaPipe Face Landmarker v1.5.0 (vendored in `facemesh/vendor`).
+Open `https://orionagent.onrender.com/facemesh/` in Safari or Chrome, tap **Start camera** and allow access.
+Works on iPad and phones (HTTPS is required for the camera). All processing happens in the browser, and no video is sent to the server.
+The face model (~3.6 MB) is fetched from Google's MediaPipe model storage on first load.

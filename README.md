@@ -83,7 +83,9 @@ Open `https://orionagent-7yl5.onrender.com/airdesk/`, press **Start camera** and
 - **Two pinches on a model:** scale, tilt and move it.
 - **Full screen:** the corners icon on any window. Escape exits.
 - **Calibration:** runs on first use, and from Settings after that. It measures your open hand, pinch, fist and comfortable reach.
-  Settings also has scroll speed, pinch sensitivity, steadiness and camera picture. All of it is kept in the browser's localStorage.
+  Settings also has scroll speed, accident guard, pinch sensitivity, steadiness and camera picture. All of it is kept in the browser's localStorage.
+- **Accident guard:** a hand takes control only after being seen open, upright, close and clear. Fast-moving, distant, pointing-down
+  or low-confidence hands cannot start a grab, and buttons need a short pause on them first. Limits are in `guardLevel` and `problem` in `gestures.js`.
 - **Files:** GLB, STL, OBJ and self-contained GLTF models; PDF, Markdown, text and images. Files and video stay in the browser.
 
 | File | Role |

@@ -28,7 +28,7 @@ export class Calibration {
     this.t = t; let best = -1, size = 0;
     landmarks.forEach((l, i) => { const s = Math.hypot(l[0].x - l[9].x, l[0].y - l[9].y); if (s > size) { size = s; best = i; } });
     const l = this.lm = best < 0 ? null : landmarks[best];
-    this.cal.feed(l && { ...readHand(world[best]), x: (l[4].x + l[8].x) / 2, y: (l[4].y + l[8].y) / 2 }, t); this.sync();
+    this.cal.feed(l && { ...readHand(world[best], l, this.o.aspect()), x: (l[4].x + l[8].x) / 2, y: (l[4].y + l[8].y) / 2 }, t); this.sync();
   }
   sync() {
     if (!this.practice && this.cal.step === "done") { this.practice = true; this.o.apply(this.cal.result()); this.dots(); }

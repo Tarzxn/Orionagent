@@ -1,7 +1,7 @@
 const url = p => new URL(p, import.meta.url).href;
 const CONFIG = {
   bundle: url("../facemesh/vendor/vision_bundle.mjs"), wasm: url("../facemesh/vendor/wasm"), model: url("./models/hand_landmarker.task"),
-  options: { runningMode: "VIDEO", numHands: 2, minHandDetectionConfidence: 0.6, minHandPresenceConfidence: 0.6, minTrackingConfidence: 0.6 },
+  options: { runningMode: "VIDEO", numHands: 2, minHandDetectionConfidence: 0.7, minHandPresenceConfidence: 0.7, minTrackingConfidence: 0.6 },
 };
 
 // Uses a worker where the browser can, and the main thread where it cannot.
@@ -30,7 +30,7 @@ async function inWorker(onHands, onFail) {
           catch (e) { busy = false; c.bad(e); }
         } });
       } else if (data.type === "failed") fail(data.message);
-      else { busy = false; if (data.type === "hands") { c.ok(); onHands(data.landmarks, data.world, data.t); } else c.bad(data.message); }
+      else { busy = false; if (data.type === "hands") { c.ok(); onHands(data.landmarks, data.world, data.t, data.scores); } else c.bad(data.message); }
     };
     w.postMessage({ type: "init", ...CONFIG });
   });
@@ -42,6 +42,6 @@ async function inPage(onHands, onFail) {
   const make = delegate => HandLandmarker.createFromOptions(files, { ...CONFIG.options, baseOptions: { modelAssetPath: CONFIG.model, delegate } });
   let lm; try { lm = await make("GPU"); } catch { lm = await make("CPU"); }
   return { kind: "page", async detect(video, t) {
-    try { const r = lm.detectForVideo(video, t); c.ok(); onHands(r.landmarks, r.worldLandmarks, t); } catch (e) { c.bad(e); }
+    try { const r = lm.detectForVideo(video, t); c.ok(); onHands(r.landmarks, r.worldLandmarks, t, (r.handedness ?? r.handednesses).map(h => h[0].score)); } catch (e) { c.bad(e); }
   } };
 }

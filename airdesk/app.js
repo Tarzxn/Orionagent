@@ -1,5 +1,5 @@
 // Air Desk: hands, mouse and touch all feed the same three calls: down, move, up.
-import { readHand, OneEuro, GripState, Scroll, toScreen, thresholds, validCal, DEFAULT_CAL } from "./gestures.js";
+import { readHand, problem, guardLevel, OneEuro, GripState, Scroll, toScreen, thresholds, validCal, DEFAULT_CAL } from "./gestures.js";
 import { ModelView } from "./model.js";
 import { Calibration } from "./calibrate.js";
 import { createTracker } from "./tracker.js";
@@ -16,7 +16,7 @@ function toast(text) {
 }
 
 /* ---------- Saved settings ---------- */
-const PREFS = { sens: 3, steady: 3, scroll: 3, video: 2 };
+const PREFS = { guard: 3, sens: 3, steady: 3, scroll: 3, video: 2 };
 const store = (k, v) => { try { v === null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); } catch { /* private browsing: settings last for this visit */ } };
 const recall = k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
 const prefs = { ...PREFS }, savedPrefs = recall("airdesk.prefs");
@@ -196,6 +196,8 @@ const GUIDE = `# Using Air Desk
 
 The hand on screen follows yours. The ring around your fingertips tightens as they get closer and fills in when you have hold of something.
 
+A faint hand is seen but not in control. Hold it up and open for a moment to take over. Lower it and it lets go.
+
 ## Scrolling a document
 
 - Pinch anywhere on the page, then move up or down. The page follows your hand.
@@ -225,6 +227,7 @@ Open Settings. Calibrate again if pinches are missed or happen by accident, then
 - Face a light. A bright window behind you makes hands hard to see.
 - Keep your whole hand in view, about 40 to 80 cm from the camera.
 - Leave your other fingers loose when you pinch.
+- Grabbing by accident? Raise Accident guard. Slow to respond? Lower it.
 
 ## Opening your own files
 
@@ -291,7 +294,7 @@ function openSettings() {
     <div class="row"><button class="primary">Calibrate</button><button>Reset everything</button></div></div>`;
   const [go, reset] = box.querySelectorAll("button");
   go.onclick = async () => { if (!stream) await startCamera(false); if (stream) { fullWin?.full(false); calibration.start(); } };
-  const rows = [["scroll", "Scroll speed", "How far a page moves with your hand"], ["sens", "Pinch sensitivity", "Higher accepts a looser pinch"], ["steady", "Steadiness", "Higher is calmer, lower is quicker"], ["video", "Camera picture", "How visible you are behind the desk"]];
+  const rows = [["scroll", "Scroll speed", "How far a page moves with your hand"], ["guard", "Accident guard", "Higher ignores more, lower reacts sooner"], ["sens", "Pinch sensitivity", "Higher accepts a looser pinch"], ["steady", "Steadiness", "Higher is calmer, lower is quicker"], ["video", "Camera picture", "How visible you are behind the desk"]];
   for (const [key, name, hint] of rows) {
     const row = document.createElement("div"), out = document.createElement("output"); row.className = "pref";
     row.innerHTML = `<div><b>${name}</b><small>${hint}</small></div>`;
@@ -335,12 +338,13 @@ function buttonAt(x, y, reach = 0) {
 function down(p) {
   const el = document.elementFromPoint(p.x, p.y); if (!el) return;
   if (p.hand && !p.grab) {
-    const b = buttonAt(p.x, p.y, 14);
-    if (b) { b.classList.add("press"); active.set(p.id, { button: b, x: p.x, y: p.y }); return; }
+    const b = p.button;
+    if (b?.isConnected && !b.disabled) { b.classList.add("press"); active.set(p.id, { button: b, x: p.x, y: p.y, t: now() }); return; }
+    if (buttonAt(p.x, p.y)) return; // over a button, but not on purpose
   }
   const w = el.closest(".win")?.win; if (!w || !wins.has(w)) return;
   w.front(); w.el.classList.remove("glide");
-  const a = { w, x: p.x, y: p.y, wx: w.x, wy: w.y, ww: w.w, wh: w.h }, onBody = el.closest(".body");
+  const a = { w, x: p.x, y: p.y, wx: w.x, wy: w.y, ww: w.w, wh: w.h, slack: p.hand && w.body.className !== "body pad" ? 9 : 0, sx: 0, sy: 0 }, onBody = el.closest(".body");
   if (el.closest(".size") && !p.grab) a.kind = "size";
   else if (!onBody || (p.grab && !w.view)) a.kind = "drag";
   else { a.kind = "body"; w.down?.(p); }
@@ -350,6 +354,11 @@ function down(p) {
 function move(p) {
   const a = active.get(p.id); if (!a || a.button) return;
   const w = a.w; if (!wins.has(w)) { active.delete(p.id); return; }
+  if (a.slack) { // nothing moves until the hand clearly does, then it starts without a jump
+    const dx = p.x - a.x, dy = p.y - a.y; if (Math.hypot(dx, dy) < a.slack) return;
+    a.sx = dx; a.sy = dy; a.slack = 0;
+  }
+  p = { ...p, x: p.x - a.sx, y: p.y - a.sy };
   if (a.kind === "body") { w.move?.(p); return; }
   if (fullWin === w) return;
   if (a.kind === "drag") w.place(a.wx + p.x - a.x, a.wy + p.y - a.y, w.w, w.h);
@@ -359,7 +368,7 @@ function up(p, cancelled = false) {
   const a = active.get(p.id); if (!a) return; active.delete(p.id);
   if (a.button) {
     a.button.classList.remove("press");
-    if (!cancelled && a.button.isConnected && Math.hypot(p.x - a.x, p.y - a.y) < 90) {
+    if (!cancelled && a.button.isConnected && Math.hypot(p.x - a.x, p.y - a.y) < 50 && now() - a.t < 1500) {
       if (a.button.dataset.act === "open") toast("Opening files needs a click or tap."); else a.button.click();
     }
     return;
@@ -386,20 +395,35 @@ let hands = [], nextId = 0, clock = 0;
 const LOST_MS = 260, now = () => clock || performance.now();
 const pointer = h => ({ id: h.id, x: h.x, y: h.y, hand: true, grab: h.state === "fist" });
 const aspect = () => (video.videoWidth || 4) / (video.videoHeight || 3);
-function setHot(h, b) { if (h.hot === b) return; h.hot?.classList.remove("hot"); b?.classList.add("hot"); h.hot = b; }
+function setHot(h, b) {
+  if (h.hot === b) return;
+  if (h.hot) { h.hot.classList.remove("hot"); h.wasHot = { b: h.hot, from: h.hotAt, to: clock }; }
+  b?.classList.add("hot"); h.hot = b; h.hotAt = clock;
+}
 function letGo() { for (const h of hands) { up(h, true); setHot(h, null); } hands = []; }
 
-// landmarks and world: arrays of 21 points per hand, as returned by MediaPipe.
-function onHands(landmarks, world, t) {
+// landmarks and world: arrays of 21 points per hand, as returned by MediaPipe. scores: how sure it is of each.
+function onHands(landmarks, world, t, scores = []) {
   if (!stream && !window.airdesk.testing) return; // a late reading after the camera stopped
   if (calibration.live) { letGo(); calibration.feed(landmarks, world, t); return; }
-  const free = new Set(hands);
-  landmarks.forEach((lm, i) => {
-    let best = null, bd = 0.3;
-    for (const h of free) { const d = Math.hypot(h.wrist.x - lm[0].x, h.wrist.y - lm[0].y); if (d < bd) { bd = d; best = h; } }
-    if (best) free.delete(best);
-    else hands.push(best = { id: "h" + nextId++, fx: new OneEuro(), fy: new OneEuro(), grip: new GripState(), off: { x: 0, y: 0 }, trail: [], state: "open", seen: t, x: null });
-    track(best, lm, world[i], t);
+  const size = lm => Math.hypot((lm[0].x - lm[9].x) * aspect(), lm[0].y - lm[9].y), gap = (a, b) => Math.hypot((a[9].x - b[9].x) * aspect(), a[9].y - b[9].y), kept = [];
+  // Largest first. Skip one hand reported twice, and people further back in the room.
+  for (const i of landmarks.map((_, n) => n).sort((a, b) => size(landmarks[b]) - size(landmarks[a]))) {
+    if (!kept.some(k => size(landmarks[i]) < size(landmarks[k]) * 0.45 || gap(landmarks[i], landmarks[k]) < size(landmarks[k]) * 0.35)) kept.push(i);
+  }
+  // Match all hands together by least total movement, so left and right never swap when both move at once.
+  let best = [], least = Infinity;
+  const pair = (n, used, cost) => {
+    if (cost >= least) return;
+    if (n === kept.length) { least = cost; best = used; return; }
+    for (const h of hands) { const d = gap(landmarks[kept[n]], h.lm); if (!used.includes(h) && d < 0.35) pair(n + 1, [...used, h], cost + d); }
+    pair(n + 1, [...used, null], cost + 0.35);
+  };
+  pair(0, [], 0);
+  kept.forEach((i, n) => {
+    let h = best[n];
+    if (!h) hands.push(h = { id: "h" + nextId++, fx: new OneEuro(), fy: new OneEuro(), grip: new GripState(), off: { x: 0, y: 0 }, trail: [], state: "open", seen: t, x: null });
+    track(h, landmarks[i], world[i], t, scores[i]);
   });
   hands = hands.filter(h => {
     if (t - h.seen < LOST_MS) return true;
@@ -407,8 +431,11 @@ function onHands(landmarks, world, t) {
   });
 }
 
-function track(h, lm, world, t) {
-  const read = readHand(world), before = h.state, state = h.grip.update(read, t, limits()), dt = (t - h.seen) / 1000;
+function track(h, lm, world, t, score) {
+  const read = readHand(world, lm, aspect()), before = h.state, dt = (t - h.seen) / 1000;
+  const speed = h.lm && dt > 0 ? Math.hypot((lm[9].x - h.lm[9].x) * aspect(), lm[9].y - h.lm[9].y) / dt : 0;
+  h.speed = (h.speed ?? speed) * 0.5 + speed * 0.5; h.issue = problem(lm, read.size, score);
+  const state = h.grip.update(read, t, limits(), guardLevel(prefs.guard), h.issue, h.speed);
   // Follow the pinch point normally, and the knuckle during a fist, because fingertips are hidden then.
   const src = state === "fist" ? lm[9] : { x: (lm[4].x + lm[8].x) / 2, y: (lm[4].y + lm[8].y) / 2 };
   const s = toScreen(src, innerWidth, innerHeight, cal.box);
@@ -418,11 +445,19 @@ function track(h, lm, world, t) {
   h.fx.mc = h.fy.mc = steadiness();
   h.tx = h.fx.next(h.rx, dt); h.ty = h.fy.next(h.ry, dt);
   if (h.x === null) { h.x = h.tx; h.y = h.ty; }
-  h.wrist = lm[0]; h.lm = lm; h.seen = t; h.gap = read.gap; h.state = state;
+  h.lm = lm; h.seen = t; h.gap = read.gap; h.state = state;
   if (state === before) return;
-  if (before !== "open") up(pointer(h), state === "fist");
+  // A hand that dropped out of use has not chosen to press anything.
+  if (before !== "open") up(pointer(h), state === "fist" || !h.grip.armed);
   // Closing the fingers nudges the cursor, so aim from where it was a moment ago.
-  if (state !== "open") { const aim = h.trail[0] || h; down({ ...pointer(h), x: aim.x, y: aim.y }); }
+  if (state !== "open") { const aim = h.trail[0] || h; down({ ...pointer(h), x: aim.x, y: aim.y, button: aimedButton(h, t) }); }
+}
+
+// The button this hand was resting on. Passing over one, or landing on it by chance, does not count.
+function aimedButton(h, t) {
+  const { dwell } = guardLevel(prefs.guard), was = h.wasHot;
+  if (h.hot) return t - h.hotAt >= dwell ? h.hot : was && t - was.to < 160 && was.to - was.from >= dwell ? was.b : null;
+  return was && t - was.to < 160 && was.to - was.from >= dwell ? was.b : null;
 }
 
 function advance(t, dt) {
@@ -432,13 +467,18 @@ function advance(t, dt) {
     // Lead slightly in the direction of travel to make up for camera delay, but not when slow or stale.
     const lead = t - h.seen < 90 ? 0.022 * Math.min(1, Math.hypot(h.fx.dx, h.fy.dx) / 900) : 0;
     h.x += (h.tx + cap(h.fx.dx * lead) - h.x) * k; h.y += (h.ty + cap(h.fy.dx * lead) - h.y) * k;
-    h.trail.push({ x: h.x, y: h.y, t }); while (h.trail.length > 2 && (t - h.trail[0].t > 130 || h.trail.length > 40)) h.trail.shift();
+    h.trail.push({ x: h.x, y: h.y, t }); while (h.trail.length > 2 && (t - h.trail[0].t > 150 || h.trail.length > 40)) h.trail.shift();
     if (h.state !== "open") move(pointer(h));
-    setHot(h, h.state === "open" ? buttonAt(h.x, h.y, 14) : null);
+    setHot(h, h.state !== "open" ? null : h.grip.armed && !h.issue ? buttonAt(h.x, h.y, 14) : null);
   }
   for (const w of wins) w.frame?.(dt);
 }
 
+function label(text, x, y, W) {
+  ctx.font = "600 15px system-ui, sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  const w = ctx.measureText(text).width + 28; x = Math.max(w / 2 + 8, Math.min(W - w / 2 - 8, x));
+  ctx.fillStyle = "#0f1416"; ctx.beginPath(); ctx.roundRect(x - w / 2, y - 17, w, 34, 11); ctx.fill(); ctx.fillStyle = "#fff"; ctx.fillText(text, x, y + 1);
+}
 let painted = false;
 function paintHands() {
   if (!hands.length && !painted) return;
@@ -446,7 +486,17 @@ function paintHands() {
   if (canvas.width !== cw || canvas.height !== ch) { canvas.width = cw; canvas.height = ch; }
   ctx.setTransform(r, 0, 0, r, 0, 0); ctx.clearRect(0, 0, W, H); painted = hands.length > 0;
   const { on } = limits(), palm = Math.max(40, Math.min(58, W / 22));
+  const anyArmed = hands.some(h => h.grip.armed);
   for (const h of hands) {
+    if (!h.grip.armed) { // seen, but not in control yet
+      drawHand(ctx, h.lm, h.x, h.y, { palm: palm * 0.8, aspect: aspect(), at: [4, 8], alpha: 0.2 });
+      if (h.grip.arming > 0) { ctx.beginPath(); ctx.arc(h.x, h.y, 22, -Math.PI / 2, -Math.PI / 2 + h.grip.arming * Math.PI * 2); ctx.strokeStyle = "#1b2226"; ctx.lineWidth = 6; ctx.stroke(); ctx.strokeStyle = "#f6f7f4"; ctx.lineWidth = 3; ctx.stroke(); }
+      const tip = h.issue ? { far: "Move closer", edge: "Move into view", down: "Point your hand up" }[h.issue] : "Open your hand";
+      h.idle = h.grip.arming ? 0 : (h.idle || 0) + 1;
+      if (tip && !anyArmed && h.idle > 45) label(tip, h.x, Math.min(H - 30, h.y + palm * 1.7), W);
+      continue;
+    }
+    h.idle = 0;
     const held = h.state !== "open", goal = held ? 10 : 10 + Math.min(1, Math.max(0, (h.gap - on) / Math.max(0.2, cal.open - on))) * 16;
     drawHand(ctx, h.lm, h.x, h.y, { palm, aspect: aspect(), at: h.state === "fist" ? [9] : [4, 8], alpha: held ? 0.34 : 0.5 });
     h.rad = h.rad === undefined ? goal : h.rad + (goal - h.rad) * 0.35;

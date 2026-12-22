@@ -13,7 +13,7 @@ onmessage = async ({ data }) => {
   }
   try {
     const r = landmarker.detectForVideo(data.frame, data.t);
-    postMessage({ type: "hands", t: data.t, landmarks: r.landmarks, world: r.worldLandmarks });
+    postMessage({ type: "hands", t: data.t, landmarks: r.landmarks, world: r.worldLandmarks, scores: (r.handedness ?? r.handednesses).map(h => h[0].score) });
   } catch (e) { postMessage({ type: "error", message: String(e) }); }
   data.frame.close();
 };

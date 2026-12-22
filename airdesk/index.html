@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#20272c">
+<meta name="theme-color" content="#1e2529">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Air Desk">
@@ -14,23 +14,35 @@
 <body>
 <video id="video" playsinline muted aria-hidden="true"></video>
 <main id="desk" aria-label="Desk"></main>
-<canvas id="hands" aria-hidden="true"></canvas>
 
 <nav id="dock" aria-label="Desk controls">
-  <button data-act="camera" id="camBtn">Start camera</button>
-  <button data-act="model">Model</button>
-  <button data-act="doc">Guide</button>
-  <button data-act="sketch">Sketch</button>
-  <button data-act="open">Open file</button>
-  <button data-act="tidy">Tidy</button>
+  <button data-act="camera" id="camBtn" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M3 8a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM15 11l6-3.5v9L15 13"/></svg><span>Camera</span></button>
+  <button data-act="model"><svg viewBox="0 0 24 24"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9"/></svg><span>Model</span></button>
+  <button data-act="doc"><svg viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6"/></svg><span>Guide</span></button>
+  <button data-act="sketch"><svg viewBox="0 0 24 24"><path d="M4 20l1-4L16 5l3 3L8 19zM14 7l3 3"/></svg><span>Sketch</span></button>
+  <button data-act="open"><svg viewBox="0 0 24 24"><path d="M3 18V6h6l2 2.5h10V18zM12 16v-4M10 13.5l2-2 2 2"/></svg><span>Open</span></button>
+  <button data-act="tidy"><svg viewBox="0 0 24 24"><path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"/></svg><span>Tidy</span></button>
+  <button data-act="settings"><svg viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg><span>Settings</span></button>
 </nav>
 <input type="file" id="file" multiple hidden accept=".glb,.gltf,.obj,.stl,.pdf,.txt,.md,.csv,.json,.log,.py,.js,.ino,image/*">
 
+<section id="calib" aria-labelledby="calTitle" hidden>
+  <div id="calDots"></div>
+  <div class="cal">
+    <canvas id="calHand" aria-hidden="true"></canvas>
+    <h2 id="calTitle" tabindex="-1" aria-live="polite"></h2>
+    <p id="calText" aria-live="polite"></p>
+    <div id="calSteps" role="img"></div>
+    <div class="row"><button id="calSkip">Skip step</button><button id="calAgain" hidden>Start again</button><button id="calCancel">Cancel</button></div>
+  </div>
+</section>
+<canvas id="hands" aria-hidden="true"></canvas>
+
 <section id="welcome" aria-labelledby="wt">
   <h1 id="wt">Air Desk</h1>
-  <p>Move models and scroll documents with your hands. Sit about an arm's length from the camera.</p>
+  <p>Scroll documents and move 3D models with your hands. Sit about an arm's length from the camera.</p>
   <dl>
-    <dt>Pinch</dt><dd>Click, turn a model, scroll a page</dd>
+    <dt>Pinch</dt><dd>Scroll a page, turn a model, press a button</dd>
     <dt>Fist</dt><dd>Carry a model or a window</dd>
     <dt>Two pinches</dt><dd>Resize, tilt and move a model</dd>
   </dl>

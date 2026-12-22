@@ -14,7 +14,7 @@ export function validCal(c) {
 // sens runs from 1 (firm pinch needed) to 5 (light pinch is enough). off > on, so a held pinch does not flicker.
 export function thresholds(cal, sens = 3) {
   const span = cal.open - cal.pinch, on = cal.pinch + span * (0.06 + 0.07 * sens);
-  return { on, off: on + span * 0.18, fist: cal.fist };
+  return { on, off: on + span * 0.12, fist: cal.fist, tight: cal.pinch, span };
 }
 
 // w: 21 world landmarks (metres). lm: the same points in the camera picture.
@@ -64,9 +64,10 @@ export function toScreen(p, W, H, box) {
 // Pinch and fist state for one hand: 'open' | 'pinch' | 'fist'.
 // A hand must first be seen open and usable for a moment (armed), so one that appears half closed does nothing.
 export class GripState {
-  constructor() { this.grip = "open"; this.want = "open"; this.from = 0; this.since = 0; this.armed = false; this.ready = false; this.arming = 0; this.bad = null; this.openFrom = null; }
+  constructor() { this.grip = "open"; this.want = "open"; this.from = 0; this.since = 0; this.armed = false; this.ready = false; this.arming = 0; this.bad = null; this.openFrom = null; this.low = 0; this.high = Infinity; this.last = 0; }
   // issue: from problem(). speed: picture heights per second.
   update({ gap, curl }, t, th, g, issue = null, speed = 0) {
+    const dt = Math.min(100, t - this.last); this.last = t;
     const fist = curl < th.fist, loose = curl > th.fist + 0.08, open = gap > th.off && loose;
     this.bad = issue ? this.bad ?? t : null;
     if (issue && t - this.bad >= 280) { this.armed = this.ready = false; this.arming = 0; this.openFrom = null; return this.set("open", t); }
@@ -80,20 +81,27 @@ export class GripState {
     if (openFor >= 60) this.ready = true;
     let want = this.grip, hold = g.hold;
     if (this.grip === "open") {
-      want = fist ? "fist" : gap < th.on ? "pinch" : "open";
+      // After a half release the fingers are still close, so closing again means moving clearly inwards from there.
+      this.high = Math.max(this.high, gap);
+      want = fist ? "fist" : gap < th.on && gap < this.high - th.span * 0.1 ? "pinch" : "open";
       if (fist) hold += 60;
       // A new grip needs a settled, clearly visible hand. Opening a fist passes through a pinch, so it must open first.
       if (want !== "open" && (!this.ready || issue || speed > g.speed)) want = "open";
     } else if (this.grip === "pinch") {
+      // Let go as soon as the fingers part from their tightest point, which creeps up slowly to forgive a stray reading.
+      this.low = gap < this.low ? gap : this.low + (gap - this.low) * (1 - Math.exp(-dt / 700));
       if (fist && t - this.since < 160) { want = "fist"; hold += 60; } // closing a fist passes through a pinch
-      else if (gap > th.off) { want = "open"; hold = Math.max(45, g.hold); } // one bad reading does not drop the page
+      else if (gap > Math.min(th.off, Math.max(this.low, th.tight) + th.span * 0.22)) { want = "open"; hold = Math.max(45, g.hold); } // one bad reading does not drop the page
     } else if (loose) { want = "open"; hold = Math.max(45, g.hold); }
     if (want === this.grip) { this.want = want; return this.grip; }
     if (want !== this.want) { this.want = want; this.from = t; }
     if (t - this.from >= hold - 8) { if (this.grip === "fist") this.ready = false; this.set(want, t); }
     return this.grip;
   }
-  set(grip, t) { if (grip !== this.grip) { this.grip = grip; this.since = t; } this.want = grip; return grip; }
+  set(grip, t) {
+    if (grip !== this.grip) { this.high = this.grip === "pinch" ? 0 : Infinity; this.low = Infinity; this.grip = grip; this.since = t; }
+    this.want = grip; return grip;
+  }
 }
 
 // Page scrolling with a grip, a speed setting and a glide. pos is kept as a decimal so slow moves are not lost.

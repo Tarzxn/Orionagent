@@ -201,6 +201,7 @@ A faint hand is seen but not in control. Hold it up and open for a moment to tak
 ## Scrolling a document
 
 - Pinch anywhere on the page, then move up or down. The page follows your hand.
+- Part your fingers slightly to let go. There is no need to open your hand.
 - Flick and let go to keep gliding. Pinch again to stop it.
 - Pinch the arrows in the title bar to jump a page at a time.
 - Page moving too fast or too slowly? Change Scroll speed in Settings.

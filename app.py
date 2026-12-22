@@ -171,6 +171,16 @@ def facemesh_root():
 def facemesh(path):
     return send_from_directory(FACEMESH_DIR, path)
 
+# Air Desk: hand-controlled 3D models and documents (all processing in the browser).
+AIRDESK_DIR = os.path.join(app.root_path, 'airdesk')
+@app.get('/airdesk')
+def airdesk_root():
+    return redirect('/airdesk/')
+@app.get('/airdesk/', defaults={'path': 'index.html'})
+@app.get('/airdesk/<path:path>')
+def airdesk(path):
+    return send_from_directory(AIRDESK_DIR, path)
+
 def signed_in():
     if not GITHUB_ENABLED or not session.get("github_uid"):
         return False

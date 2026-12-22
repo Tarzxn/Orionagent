@@ -72,3 +72,19 @@ the browser's localStorage only and can be deleted from the panel. A match is sh
 never as certain. If two enrolled people are within 0.05 of each other, it shows "Unsure". The default threshold is 0.40.
 In a self-test on the library's demo photos through the worker, using 640 px frames, the same face after flip, darken,
 rotate or shrink scored at most 0.41, and different people scored at least 0.42.
+
+## Air Desk (`/airdesk/`)
+
+A desk of windows controlled by hand gestures through the camera, or by mouse and touch.
+Open `https://orionagent-7yl5.onrender.com/airdesk/`, press **Start camera** and allow access (HTTPS is required).
+
+- **Pinch:** press buttons, turn 3D models, scroll documents, draw, move windows by the title bar, resize from the corner.
+- **Fist:** carry a model, or a whole document or sketch window.
+- **Two pinches on a model:** scale, tilt and move it.
+- **Files:** GLB, STL, OBJ and self-contained GLTF models; PDF, Markdown, text and images. Files and video stay in the browser.
+
+Everything is self-hosted. Hand tracking uses MediaPipe from `facemesh/vendor`, so keep that folder.
+`airdesk/models/hand_landmarker.task` packs the full palm-detection and hand-landmark models from Google's `mediapipe` 0.10.21
+package (Apache 2.0). `airdesk/vendor/three.bundle.js` is three.js 0.188.0 with its GLTF, OBJ and STL loaders (MIT), and
+`airdesk/vendor/pdf` is PDF.js 6.5.438 (Apache 2.0).
+Gesture thresholds are at the top of `airdesk/gestures.js`.

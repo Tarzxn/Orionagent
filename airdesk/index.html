@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#20272c">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Air Desk">
+<title>Air Desk</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<video id="video" playsinline muted aria-hidden="true"></video>
+<main id="desk" aria-label="Desk"></main>
+<canvas id="hands" aria-hidden="true"></canvas>
+
+<nav id="dock" aria-label="Desk controls">
+  <button data-act="camera" id="camBtn">Start camera</button>
+  <button data-act="model">Model</button>
+  <button data-act="doc">Guide</button>
+  <button data-act="sketch">Sketch</button>
+  <button data-act="open">Open file</button>
+  <button data-act="tidy">Tidy</button>
+</nav>
+<input type="file" id="file" multiple hidden accept=".glb,.gltf,.obj,.stl,.pdf,.txt,.md,.csv,.json,.log,.py,.js,.ino,image/*">
+
+<section id="welcome" aria-labelledby="wt">
+  <h1 id="wt">Air Desk</h1>
+  <p>Move models and scroll documents with your hands. Sit about an arm's length from the camera.</p>
+  <dl>
+    <dt>Pinch</dt><dd>Click, turn a model, scroll a page</dd>
+    <dt>Fist</dt><dd>Carry a model or a window</dd>
+    <dt>Two pinches</dt><dd>Resize, tilt and move a model</dd>
+  </dl>
+  <div class="row">
+    <button id="start" class="primary">Start camera</button>
+    <button id="skip">Use mouse or touch</button>
+  </div>
+  <p id="status" role="status">Video stays on this device.</p>
+</section>
+<div id="toast" role="status" aria-live="polite"></div>
+<script type="module" src="app.js"></script>
+</body>
+</html>

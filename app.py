@@ -181,6 +181,16 @@ def airdesk_root():
 def airdesk(path):
     return send_from_directory(AIRDESK_DIR, path)
 
+# Telltale: webcam and pulse-sensor lie detector game (all processing in the browser).
+TELLTALE_DIR = os.path.join(app.root_path, 'telltale')
+@app.get('/telltale')
+def telltale_root():
+    return redirect('/telltale/')
+@app.get('/telltale/', defaults={'path': 'index.html'})
+@app.get('/telltale/<path:path>')
+def telltale(path):
+    return send_from_directory(TELLTALE_DIR, path)
+
 def signed_in():
     if not GITHUB_ENABLED or not session.get("github_uid"):
         return False

@@ -27,6 +27,8 @@ export function features(lm, w, h) {
     brow: (dist(p(105), eyeMid[0]) + dist(p(334), eyeMid[1])) / (2 * s),
     furrow: d(55, 285),
     lip: d(0, 13) + d(14, 17),
+    open: d(13, 14),
+    turn: (l - r) / (l + r),
     mouthW: d(61, 291),
     gx: (g1[0] + g2[0]) / 2, gy: (g1[1] + g2[1]) / 2,
     nx: nose.x / s, ny: nose.y / s,

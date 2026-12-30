@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { BeatDetector, pulseFromColour } from '../app/js/signals.js';
-import { buildBaseline, calibrate, countBlinks, measure, reaction, verdict } from '../app/js/scoring.js';
+import { BeatDetector, pulseFromColour } from './signals.js';
+import { buildBaseline, calibrate, countBlinks, measure, reaction, verdict } from './scoring.js';
 
 let seed = 1;
 const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
@@ -82,4 +82,16 @@ test('missing face gives no reading', () => {
   const p = person([], 60000), base = buildBaseline(p, 0, 40000);
   p.frames = p.frames.filter(f => f.t < 45000); p.hr = []; p.beats = [];
   assert.equal(reaction(measure(p, 48000), base, 'webcam').score, null);
+});
+test('manual graph: normal range, lookup and formatting', async () => {
+  const { Recorder, valueAt, format } = await import('./manual.js');
+  const r = new Recorder();
+  for (let t = 0; t < 20000; t += 33) r.face({ t, ok: true, ear: t % 4000 < 150 ? .1 : .3, gx: .5, gy: 0, brow: .4, furrow: .3, lip: .2, mouthW: .7, open: 0, turn: 0, nx: 0, ny: 0 });
+  assert.ok(r.s.ear.some(p => p.v < .15), 'blinks survive smoothing');
+  const n = r.normal(0, 15000);
+  assert.ok(Math.abs(n.ear.mid - .3) < 1e-9 && n.brow.lo < .4 && n.brow.hi > .4);
+  assert.equal(format('ear', .15, n), '50%');
+  assert.equal(format('gx', .45, n), '−5');
+  assert.equal(valueAt(r.s.ear, 25000), null);
+  assert.equal(valueAt(r.s.ear, 10000), .3);
 });

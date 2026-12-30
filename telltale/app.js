@@ -3,6 +3,7 @@ import { PulseBoard, serialSupported } from './sensor.js';
 import { BeatDetector, median, pulseFromColour } from './signals.js';
 import { CHANNELS, PRE, WINDOW, buildBaseline, calibrate, measure, reaction, verdict } from './scoring.js';
 import { drawChart } from './chart.js';
+import { ManualView, Recorder } from './manual.js';
 
 const $ = id => document.getElementById(id);
 const panel = $('panel');
@@ -17,6 +18,7 @@ const PRACTICE = [
 ];
 
 const data = { frames: [], hr: [], beats: [], wave: [], colour: [], marks: [] };
+let rec = new Recorder();  // longer history for the manual graph
 const st = {
   mode: 'webcam', consent: false, base: null, cal: null, results: [],
   queue: ['Did you eat the last biscuit?', 'Do you actually like my cooking?', 'Have you ever read my messages?'],
@@ -73,7 +75,7 @@ function pressed(btn) {
 const trim = (a, now) => { let i = 0; while (i < a.length && a[i].t < now - KEEP_MS) i++; if (i > 200 || (i && a.length < 400)) a.splice(0, i); };
 
 const tracker = new FaceTracker($('video'), $('overlay'), ({ t, face, colour }) => {
-  if (face) data.frames.push({ t, ...face });
+  if (face) { data.frames.push({ t, ...face }); rec.face({ t, ...face }); }
   if (colour) data.colour.push({ t, ...colour });
   for (const k of ['frames', 'colour', 'hr', 'beats', 'wave']) trim(data[k], t);
 });
@@ -86,9 +88,11 @@ const board = new PulseBoard((t, v) => {
   if (!finger) { beats.reset(); return; }
   const o = beats.push(t, v);
   data.wave.push({ t, v: o.wave });
+  rec.put('wave', t, o.wave);
   if (o.beat) {
     data.beats.push(o.beat);
-    if (o.beat.bpm) data.hr.push({ t: o.beat.t, bpm: o.beat.bpm });
+    rec.put('amp', o.beat.t, o.beat.amp);
+    if (o.beat.bpm) { data.hr.push({ t: o.beat.t, bpm: o.beat.bpm }); rec.put('hr', o.beat.t, o.beat.bpm); }
   }
 }, (kind, detail) => {
   if (kind === 'sensor') {
@@ -107,11 +111,15 @@ setInterval(() => {
   quality = r?.quality ?? 0;
   if (!r) return;
   const seen = data.wave.at(-1)?.t ?? -Infinity;
-  data.wave.push(...r.wave.filter(p => p.t > seen));
+  const fresh = r.wave.filter(p => p.t > seen);
+  data.wave.push(...fresh);
+  fresh.forEach(p => rec.put('wave', p.t, p.v));
   if (quality < .45) { recent = []; return; }
   recent = [...recent, r.bpm].slice(-3);
   // The estimate describes the middle of its 12 s span, so it is stamped there.
-  data.hr.push({ t: performance.now() - LAG_MS, bpm: median(recent) });
+  const at = performance.now() - LAG_MS;
+  data.hr.push({ t: at, bpm: median(recent) });
+  rec.put('hr', at, median(recent));
 }, 1000);
 
 function pulseState() {
@@ -139,7 +147,7 @@ function faceState() {
 }
 const fresh = () => last(data.hr, st.mode === 'board' ? 4000 : 9500).at(-1);
 
-let liveEl = null, onTick = null;
+let liveEl = null, onTick = null, manualView = null;
 setInterval(() => {
   $('bpm').textContent = fresh() ? Math.round(fresh().bpm) : '–';
   $('pulseState').textContent = pulseState()[0];
@@ -155,13 +163,13 @@ setInterval(() => {
     }));
   }
 }, 500);
-(function frame() { drawChart($('chart'), data, st.mode); requestAnimationFrame(frame); })();
+(function frame() { if (!manualView) drawChart($('chart'), data); requestAnimationFrame(frame); })();
 
 // ---------- stage 1: set up ----------
 function setup(error) {
   st.base = st.cal = null; liveEl = null; tracker.alert = {};
   const choice = (value, title, text, disabled) => h('label', { className: 'pick' },
-    h('input', { type: 'radio', name: 'mode', value, checked: st.mode === value, disabled, onchange: () => { st.mode = value; data.hr = []; data.wave = []; data.beats = []; setup(); } }),
+    h('input', { type: 'radio', name: 'mode', value, checked: st.mode === value, disabled, onchange: () => { st.mode = value; data.hr = []; data.wave = []; data.beats = []; rec = new Recorder(); setup(); } }),
     h('div', {}, title, h('span', { textContent: text })));
   const err = h('div', { className: 'err', role: 'alert', hidden: !error, textContent: error ?? '' });
   const fail = m => { err.textContent = m; err.hidden = false; };
@@ -200,13 +208,14 @@ function setup(error) {
   };
   onBoard();
 
-  const go = button('Start calm reading', calm);
+  const go = button('Start calm reading', calm), graph = button('Open manual graph', manual, 'quiet');
   const why = h('p', { className: 'soft' });
   onTick = () => {
     const pulseOk = pulseState()[1], faceOk = faceState()[1];
     const need = [!tracker.running && 'turn on the camera', tracker.running && !faceOk && 'get your face in view',
       st.mode === 'board' && !pulseOk && 'get a good pulse signal', !st.consent && 'tick the agreement'].filter(Boolean);
     go.disabled = need.length > 0;
+    graph.disabled = !tracker.running || !st.consent;
     why.textContent = need.length ? `Still to do: ${need.join(', ')}.`
       : st.mode === 'webcam' && !pulseOk ? 'You can start, but heart rate will be left out until the pulse signal improves.' : 'Ready.';
   };
@@ -224,8 +233,22 @@ function setup(error) {
     err,
     h('label', { className: 'check' }, h('input', { type: 'checkbox', checked: st.consent, onchange: e => { st.consent = e.target.checked; } }),
       h('span', { textContent: 'They know this is running and agreed to it. We’ll treat the result as a game: a reaction can be nerves, surprise or a joke, not just a lie.' })),
-    h('div', { className: 'row' }, go), why);
+    h('div', { className: 'row' }, go, graph), why,
+    h('p', { className: 'soft', textContent: 'The manual graph draws every movement and leaves the judging to you.' }));
   onTick();
+}
+
+// ---------- manual graph ----------
+function manual() {
+  onTick = null;
+  document.body.classList.add('manual');
+  const lost = h('div', { className: 'err' }, 'The finger sensor was unplugged. ', button('Reconnect', () => board.connect().catch(() => {}), 'quiet small'));
+  onBoard = () => { lost.hidden = !(st.mode === 'board' && st.board === 'lost'); };
+  onBoard();
+  panel.removeAttribute('aria-live');
+  manualView = new ManualView(panel, { rec, mode: st.mode, el: h, button, extra: [lost], onExit: () => {
+    manualView = null; document.body.classList.remove('manual'); panel.setAttribute('aria-live', 'polite'); setup();
+  } });
 }
 
 // ---------- stage 2: calm ----------

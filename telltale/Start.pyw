@@ -1,6 +1,6 @@
 """Telltale launcher. Double-click to run. Standard library only.
 
-Serves the app folder to this computer only (127.0.0.1) and opens it in the
+Serves this folder to this computer only (127.0.0.1) and opens it in the
 browser. Browsers block webcam tracking files on a plain double-clicked page,
 which is why the small server is needed.
 """
@@ -12,7 +12,7 @@ import urllib.request
 import webbrowser
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
-APP = os.path.join(os.path.dirname(os.path.abspath(__file__)), "app")
+APP = os.path.dirname(os.path.abspath(__file__))
 PORTS = range(8765, 8775)
 
 

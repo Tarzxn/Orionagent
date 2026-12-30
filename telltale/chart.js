@@ -3,7 +3,7 @@ const SPAN = 30000;
 const css = getComputedStyle(document.documentElement);
 const colour = n => css.getPropertyValue(n).trim();
 
-export function drawChart(cv, data, mode) {
+export function drawChart(cv, data) {
   const dpr = devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
   if (!W) return;
   if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }

@@ -100,3 +100,14 @@ Everything is self-hosted. Hand tracking uses MediaPipe from `facemesh/vendor`, 
 `airdesk/models/hand_landmarker.task` packs the full palm-detection and hand-landmark models from Google's `mediapipe` 0.10.21
 package (Apache 2.0). `airdesk/vendor/three.bundle.js` is three.js 0.188.0 with its GLTF, OBJ and STL loaders (MIT), and
 `airdesk/vendor/pdf` is PDF.js 6.5.438 (Apache 2.0).
+
+## Telltale (`/telltale/`)
+
+A lie detector game. It reads pulse and facial movement from the camera, or pulse from an ESP32 or Uno with a MAX30102.
+Open `https://orionagent-7yl5.onrender.com/telltale/`, press **Turn on camera** and allow access (HTTPS is required).
+
+- **Guided:** a calm reading, practice truths and lies, then your questions. It compares answers with that person's own practice.
+- **Manual graph:** plots each movement against the person's normal range for you to read, with question marks and export.
+
+It shows reactions, not proof of lying. Everything is self-hosted in `telltale/`, and video stays in the browser.
+Wiring, the board sketch and running it offline are covered in `telltale/README.md`.

@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<title>Telltale</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path d='M2 18h7l3-10 6 18 4-12 2 4h6' fill='none' stroke='%231f3a5f' stroke-width='3'/></svg>">
+<link rel="stylesheet" href="style.css">
+<script src="vendor/face_mesh/face_mesh.js"></script>
+<script type="module" src="js/app.js"></script>
+</head>
+<body>
+<header>
+  <h1>Telltale</h1>
+  <ol id="steps" aria-label="Progress"><li>Set up</li><li>Calm</li><li>Practice</li><li>Questions</li><li>Results</li></ol>
+</header>
+<main>
+  <section class="camera" aria-label="Webcam">
+    <div class="view">
+      <video id="video" playsinline muted></video>
+      <canvas id="overlay" aria-hidden="true"></canvas>
+      <p id="camNote">Camera is off</p>
+    </div>
+    <dl id="readouts">
+      <div><dt>Heart rate</dt><dd><b id="bpm">–</b> bpm</dd></div>
+      <div><dt>Pulse signal</dt><dd id="pulseState">–</dd></div>
+      <div><dt>Face</dt><dd id="faceState">–</dd></div>
+    </dl>
+  </section>
+  <section class="panel" id="panel" aria-live="polite"></section>
+</main>
+<section class="chart" aria-label="Live traces">
+  <canvas id="chart" role="img" aria-label="Scrolling chart of pulse, heart rate, eye opening and head movement"></canvas>
+</section>
+<noscript>Telltale needs JavaScript.</noscript>
+</body>
+</html>
